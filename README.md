@@ -1,36 +1,29 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# LelahKah - Tempat Ceritamu
 
-## Getting Started
+> 🚧 **Status:** Tahap Perancangan & Pengembangan Awal (WIP)
 
-First, run the development server:
+LelahKah merupakan website yang berfokus untuk membantu pengguna memelihara kesehatan mentalnya dengan menuliskan isi pikiran mereka. Website ini memiliki 3 fitur utama, yaitu Fitur Catatan, Pemetaan Klinik Terdekat, dan Pemetaan Tempat Tenang Terdekat yang saling melengkapi satu sama lain untuk membantu pengguna memelihara kesehatan mentalnya.
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+🔗 **Live Demo:** [https://lelahkah.vercel.app/]
+(https://lelahkah.vercel.app/)
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## ✨ Fitur Utama
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+- Catatan
+- Pemetaan Klinik Terdekat
+- Pemetaan Tempat Tenang Terdekat
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## 🛠️ Tech Stack
 
-## Learn More
+- **Framework:** Next.js
+- **Styling:** Tailwind CSS
+- **Database:** PostgreSQL & Supabase
+- **Deployment:** Vercel
 
-To learn more about Next.js, take a look at the following resources:
+## 🚀 Menjalankan Proyek Secara Lokal
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+1. **Clone repositori ini**
+   ```bash
+   git clone [https://github.com/dvibnu/LelahKah.git](https://github.com/dvibnu/LelahKah.git)
+   cd LelahKah
+   ```
