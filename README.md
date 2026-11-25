@@ -4,8 +4,7 @@
 
 LelahKah merupakan website yang berfokus untuk membantu pengguna memelihara kesehatan mentalnya dengan menuliskan isi pikiran mereka. Website ini memiliki 3 fitur utama, yaitu Fitur Catatan, Pemetaan Klinik Terdekat, dan Pemetaan Tempat Tenang Terdekat yang saling melengkapi satu sama lain untuk membantu pengguna memelihara kesehatan mentalnya.
 
-🔗 **Live Demo:** [https://lelahkah.vercel.app/]
-(https://lelahkah.vercel.app/)
+🔗 **Live Demo:** [https://lelahkah.vercel.app/](https://lelahkah.vercel.app/)
 
 ## ✨ Fitur Utama
 
