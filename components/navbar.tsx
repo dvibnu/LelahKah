@@ -9,20 +9,21 @@ export default function Navbar() {
 
   const isHome = pathname === '/';
   const isCerita = pathname === '/cerita';
+  const isKlinik = pathname === '/klinik';
 
   return (
-    <header className="w-full max-w-[1440px] mx-auto px-6 md:px-12 lg:px-16 py-6 flex items-center justify-between">
+    <header className="mx-auto flex w-full max-w-[1440px] items-center justify-between px-6 py-5 md:px-12 md:py-6 lg:px-16">
       {/* Logo */}
       <Link href="/" className="flex items-center">
         <img
           src="/logo.png"
           alt="Logo LelahKah"
-          className="h-10 w-auto object-contain"
+          className="h-7 w-auto object-contain md:h-10"
         />
       </Link>
 
       {/* Navigation Links */}
-      <nav className="hidden md:flex items-center gap-10 lg:gap-12 text-xs font-medium tracking-wider uppercase text-[#5C4D46]">
+      <nav className="hidden min-[540px]:flex items-center gap-2 min-[540px]:gap-3 md:gap-10 lg:gap-12 text-[8px] md:text-xs font-medium tracking-wider uppercase text-[#5C4D46]">
         <Link
           href="/"
           className={`transition-colors ${
@@ -43,7 +44,15 @@ export default function Navbar() {
         >
           Cerita
         </Link>
-        <Link href="/#klinik" className="hover:text-[#2A1D18] transition-colors">
+        <Link
+          href="/klinik"
+          className={`transition-colors ${
+            isKlinik
+              ? 'text-[#B65E2B] font-semibold'
+              : 'hover:text-[#2A1D18]'
+          }`}
+          aria-current={isKlinik ? 'page' : undefined}
+        >
           Klinik
         </Link>
         <Link
