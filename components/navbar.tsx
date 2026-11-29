@@ -48,7 +48,7 @@ export default function Navbar() {
           href="/klinik"
           className={`transition-colors ${
             isKlinik
-              ? 'text-[#B65E2B] font-semibold'
+              ? 'text-[#2A1D18] font-semibold border-b-2 border-[#B65E2B] pb-1'
               : 'hover:text-[#2A1D18]'
           }`}
           aria-current={isKlinik ? 'page' : undefined}
