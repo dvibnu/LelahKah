@@ -1,392 +1,844 @@
+
 'use client';
 
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Plus, Heart, Lock, X, Sparkles } from 'lucide-react';
+import { Plus, Search, X } from 'lucide-react';
 import Navbar from './navbar';
 
-type Category =
-  | 'Semua'
-  | 'Pekerjaan'
-  | 'Keluarga'
-  | 'Hubungan'
-  | 'Diri Sendiri'
-  | 'Akademik'
-  | 'Kehilangan';
+// ==========================================
+// 1. TYPE DAN INTERFACE
+// ==========================================
 
-interface Story {
-  id: number;
-  category: Exclude<Category, 'Semua'>;
-  timeAgo: string;
+type CardColor = 'orange' | 'sage' | 'wine';
+
+interface Note {
+  id: string;
+  user_id: string;
   title: string;
-  content: string;
-  relates: number;
-  isRelatableByMe?: boolean;
+  content_json: Record<string, unknown>;
+  plain_text: string;
+  card_color: CardColor;
+  created_at: string;
+  updated_at: string;
 }
 
-const CATEGORIES: Category[] = [
-  'Semua',
-  'Pekerjaan',
-  'Keluarga',
-  'Hubungan',
-  'Diri Sendiri',
-  'Akademik',
-  'Kehilangan',
-];
+// ==========================================
+// 2. KONFIGURASI WARNA KARTU
+// ==========================================
 
-const CATEGORY_STYLES: Record<Exclude<Category, 'Semua'>, string> = {
-  Pekerjaan: 'bg-[#F5E1CE] text-[#9A4A1C]',
-  Keluarga: 'bg-[#F2DDD8] text-[#8F352E]',
-  Hubungan: 'bg-[#EFE0E6] text-[#873B58]',
-  'Diri Sendiri': 'bg-[#E3E7DC] text-[#455A38]',
-  Akademik: 'bg-[#DFEAEE] text-[#2F5D6B]',
-  Kehilangan: 'bg-[#E6E0DB] text-[#5A4B42]',
+const NOTE_COLOR_STYLES: Record<CardColor, string> = {
+  orange: 'bg-[#FF9B1B]',
+  sage: 'bg-[#74815F]',
+  wine: 'bg-[#84332F]',
 };
 
-const INITIAL_STORIES: Story[] = [
-  {
-    id: 1,
-    category: 'Pekerjaan',
-    timeAgo: '15 menit lalu',
-    title: 'Capek pura-pura selalu kuat di kantor',
-    content:
-      'Setiap hari datang paling pagi, pulang paling malam, tapi rasanya selalu kurang di mata atasan. Kadang cuma pengen cuti seminggu tanpa buka chat grup kerjaan sama sekali. Bukan malas, cuma energinya benar-benar habis.',
-    relates: 28,
-  },
-  {
-    id: 2,
-    category: 'Diri Sendiri',
-    timeAgo: '1 jam lalu',
-    title: 'Merasa tertinggal dari teman sebaya',
-    content:
-      'Buka media sosial rasanya sesak lihat teman-teman sudah sampai di titik yang mereka impikan, sementara aku masih bingung besok mau melangkah ke mana. Aku tahu tiap orang punya waktunya sendiri, tapi malam ini rasanya berat banget.',
-    relates: 45,
-  },
-  {
-    id: 3,
-    category: 'Keluarga',
-    timeAgo: '3 jam lalu',
-    title: 'Rumah yang nggak lagi terasa tenang',
-    content:
-      'Sebagai anak pertama, ekspektasi di pundak rasanya nggak pernah turun. Pengen banget sesekali ditanya "kamu capek nggak hari ini?" tanpa langsung disambung dengan tuntutan baru.',
-    relates: 39,
-  },
-  {
-    id: 4,
-    category: 'Akademik',
-    timeAgo: '5 jam lalu',
-    title: 'Skripsi jalan di tempat, kepala penuh',
-    content:
-      'Revisi datang lagi padahal semalam sudah begadang sampai subuh. Takut ngecewain orang tua yang udah biayain kuliah. Semoga besok masih ada sisa tenaga buat buka laptop lagi.',
-    relates: 31,
-  },
-  {
-    id: 5,
-    category: 'Hubungan',
-    timeAgo: 'Kemarin',
-    title: 'Masih bersama tapi terasa sendirian',
-    content:
-      'Komunikasi makin jarang dan setiap kali mau bahas perasaan malah dianggap terlalu sensitif. Bingung harus bertahan atau mulai belajar melepaskan pelan-pelan.',
-    relates: 22,
-  },
-  {
-    id: 6,
-    category: 'Kehilangan',
-    timeAgo: '2 hari lalu',
-    title: 'Rindu yang nggak tahu harus dikirim ke mana',
-    content:
-      'Sudah hampir setahun berlalu, tapi setiap lewat tempat makan favoritnya, dada masih suka mendadak sesak. Ternyata berdamai dengan kehilangan itu butuh waktu jauh lebih lama dari yang orang bilang.',
-    relates: 54,
-  },
+const CARD_COLORS: {
+  value: CardColor;
+  label: string;
+  color: string;
+}[] = [
+  { value: 'orange', label: 'Orange', color: '#FF9B1B' },
+  { value: 'sage', label: 'Sage', color: '#74815F' },
+  { value: 'wine', label: 'Wine', color: '#84332F' },
 ];
 
+// ID dummy untuk keperluan mockup frontend
+const MOCK_USER_ID =
+  '550e8400-e29b-41d4-a716-446655440000';
+
+// ==========================================
+// 3. INITIAL NOTES / DATA DUMMY
+// ==========================================
+
+const INITIAL_NOTES: Note[] = [
+  {
+    id: '550e8400-e29b-41d4-a716-446655440001',
+    user_id: MOCK_USER_ID,
+    title: 'My Love, Mr. Lee',
+    content_json: {
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph',
+          content: [
+            {
+              type: 'text',
+              text: 'Tuliskan kisahmu disini. Privasi terjaga. Tanpa hakiman, komentar orang lain. Buat dirimu nyaman.',
+            },
+          ],
+        },
+      ],
+    },
+    plain_text:
+      'Tuliskan kisahmu disini. Privasi terjaga. Tanpa hakiman, komentar orang lain. Buat dirimu nyaman.',
+    card_color: 'orange',
+    created_at: '2026-06-26T10:30:00+07:00',
+    updated_at: '2026-06-26T10:30:00+07:00',
+  },
+  {
+    id: '550e8400-e29b-41d4-a716-446655440002',
+    user_id: MOCK_USER_ID,
+    title: 'Duh, Capek ni',
+    content_json: {
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph',
+          content: [
+            {
+              type: 'text',
+              text: 'aku suka dia, dia suka aku. tapi aku takut dia nggak suka aku. aku takut dia nggak suka aku.',
+            },
+          ],
+        },
+      ],
+    },
+    plain_text:
+      'aku suka dia, dia suka aku. tapi aku takut dia nggak suka aku. aku takut dia nggak suka aku.',
+    card_color: 'sage',
+    created_at: '2026-06-25T14:20:00+07:00',
+    updated_at: '2026-06-25T14:20:00+07:00',
+  },
+  {
+    id: '550e8400-e29b-41d4-a716-446655440003',
+    user_id: MOCK_USER_ID,
+    title: 'My Future Self',
+    content_json: {
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph',
+          content: [
+            {
+              type: 'text',
+              text: 'Semoga ketika kamu membaca ini, kamu sudah lebih bahagia dan bangga terhadap dirimu sendiri. Terima kasih sudah bertahan sejauh ini.',
+            },
+          ],
+        },
+      ],
+    },
+    plain_text:
+      'Semoga ketika kamu membaca ini, kamu sudah lebih bahagia dan bangga terhadap dirimu sendiri. Terima kasih sudah bertahan sejauh ini.',
+    card_color: 'wine',
+    created_at: '2026-06-24T09:15:00+07:00',
+    updated_at: '2026-06-24T09:15:00+07:00',
+    },
+];
+
+// ==========================================
+// 4. HELPER UNTUK MEMBUAT JSON KONTEN
+// ==========================================
+
+const createContentJson = (
+  text: string
+): Record<string, unknown> => ({
+  type: 'doc',
+  content: text.split('\n').map((line) => ({
+    type: 'paragraph',
+    content: line
+      ? [{ type: 'text', text: line }]
+      : [],
+  })),
+});
+
+// ==========================================
+// 5. KOMPONEN UTAMA
+// ==========================================
+
 export default function Cerita() {
-  const [stories, setStories] = useState<Story[]>(INITIAL_STORIES);
-  const [activeCategory, setActiveCategory] = useState<Category>('Semua');
+  const [notes, setNotes] = useState<Note[]>(INITIAL_NOTES);
+
   const [isModalOpen, setIsModalOpen] = useState(false);
 
-  // State form tulis cerita baru
+  const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const [searchTerm, setSearchTerm] = useState('');
+
+  // Form tambah catatan
   const [newTitle, setNewTitle] = useState('');
   const [newContent, setNewContent] = useState('');
-  const [newCategory, setNewCategory] =
-    useState<Exclude<Category, 'Semua'>>('Diri Sendiri');
+  const [newColor, setNewColor] =
+    useState<CardColor>('orange');
 
-  const filteredStories =
-    activeCategory === 'Semua'
-      ? stories
-      : stories.filter((story) => story.category === activeCategory);
+  // Nama pengguna
+  const userName = 'Madeleine';
 
-  const handleToggleRelate = (id: number) => {
-    setStories((prev) =>
-      prev.map((story) => {
-        if (story.id !== id) return story;
-        const alreadyRelated = !!story.isRelatableByMe;
-        return {
-          ...story,
-          isRelatableByMe: !alreadyRelated,
-          relates: alreadyRelated ? story.relates - 1 : story.relates + 1,
-        };
-      })
-    );
-  };
+  // ==========================================
+  // 6. PENCARIAN CATATAN
+  // ==========================================
 
-  const handleAddStory = (e: React.FormEvent) => {
+  const filteredNotes = notes.filter((note) =>
+    `${note.title} ${note.plain_text}`
+      .toLowerCase()
+      .includes(searchTerm.toLowerCase())
+  );
+
+  // ==========================================
+  // 7. MENAMBAHKAN CATATAN
+  // ==========================================
+
+  const handleAddNote = (e: React.FormEvent) => {
     e.preventDefault();
+
     if (!newContent.trim()) return;
 
-    const created: Story = {
-      id: Date.now(),
-      category: newCategory,
-      timeAgo: 'Baru saja',
-      title: newTitle.trim() || 'Catatan Tanpa Nama',
-      content: newContent.trim(),
-      relates: 1,
-      isRelatableByMe: true,
+    const now = new Date().toISOString();
+
+    const created: Note = {
+      id: crypto.randomUUID(),
+      user_id: MOCK_USER_ID,
+      title: newTitle.trim() || 'Catatan Tanpa Judul',
+      content_json: createContentJson(newContent.trim()),
+      plain_text: newContent.trim(),
+      card_color: newColor,
+      created_at: now,
+      updated_at: now,
     };
 
-    setStories([created, ...stories]);
+    setNotes((prev) => [created, ...prev]);
+
     setNewTitle('');
     setNewContent('');
+    setNewColor('orange');
+
     setIsModalOpen(false);
-    setActiveCategory('Semua');
+    setSearchTerm('');
+    setIsSearchOpen(false);
   };
 
+  // ==========================================
+  // 8. TAMPILAN HALAMAN
+  // ==========================================
+
   return (
-    <div className="min-h-screen bg-[#EFEAE2] text-[#2A1D18] selection:bg-[#D59B52]/30 font-sans pb-24">
+    <div className="
+      min-h-screen
+      bg-[#F4EBDD]
+      text-[#2A1D18]
+      font-sans
+      pb-12
+    ">
+
       {/* ================= NAVBAR ================= */}
+
       <Navbar />
 
-      {/* ================= HEADER CERITA ================= */}
-      <section className="w-full max-w-[1440px] mx-auto px-6 md:px-12 lg:px-16 pt-8 pb-10">
-        <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 border-b border-[#DDD3C6] pb-10">
-          <div className="max-w-2xl">
-            <p className="text-[11px] md:text-xs uppercase tracking-[0.2em] text-[#B65E2B] font-semibold mb-3">
-              Ruang Cerita Anonim
-            </p>
-            <h1 className="font-serif text-4xl md:text-5xl lg:text-[54px] leading-[1.12] text-[#2A1D18]">
-              Cerita Orang-Orang
-              <br />
-              <span className="italic text-[#B65E2B]">yang Lelah</span>
+      <main className="
+        w-full
+        max-w-[1440px]
+        mx-auto
+        px-6
+      ">
+
+        {/* ================= HERO SECTION ================= */}
+
+        <section
+          className="
+            relative
+            w-full
+            h-[284px]
+            overflow-hidden
+            rounded-xl
+            shadow-lg
+            bg-cover
+            bg-center
+          "
+          style={{
+            backgroundImage:
+              "url('/cerita.jpg')",
+          }}
+        >
+
+          {/* Overlay */}
+          <div className="
+            absolute
+            inset-0
+            bg-black/25
+          " />
+
+          {/* Hero Content */}
+          <div className="
+            relative
+            z-10
+            flex
+            h-full
+            flex-col
+            items-center
+            justify-center
+            text-center
+            px-4
+          ">
+
+            <h1 className="
+              font-serif
+              text-[28px]
+              md:text-4xl
+              text-white
+              mb-3
+            ">
+              <span className="
+                bg-black/15
+                px-2
+                py-1
+                text-[#D36A32]
+              ">
+                Hai
+              </span>
+              {' '}
+              {userName}!
             </h1>
-            <p className="mt-4 text-sm md:text-base text-[#6E5D55] leading-relaxed">
-              Semua anonim. Tanpa nama, tanpa komentar, tanpa penilaian. Kadang
-              cukup tahu kamu nggak sendirian.
+
+            <p className="
+              max-w-md
+              text-[9px]
+              md:text-sm
+              text-white
+              leading-relaxed
+              mb-4
+            ">
+              Mari mulai tulis kisahmu disini.
+              Temukan ketenangan dengan
+              menuliskan pikiran.
             </p>
+
+            <button
+              onClick={() => setIsModalOpen(true)}
+              className="
+                inline-flex
+                items-center
+                gap-2
+                rounded-full
+                bg-[#281B15]
+                hover:bg-[#493027]
+                text-white
+                px-4
+                py-2
+                text-[9px]
+                font-medium
+                transition-all
+                cursor-pointer
+              "
+            >
+              <Plus size={13} />
+              BUAT CATATAN
+            </button>
+
           </div>
 
-          <button
-            onClick={() => setIsModalOpen(true)}
-            className="self-start md:self-end inline-flex items-center gap-2.5 bg-[#B65E2B] hover:bg-[#9E4E21] text-[#FAF7F2] text-sm font-medium px-6 py-3.5 rounded-full shadow-md transition-all cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Tulis Ceritamu</span>
-          </button>
-        </div>
+        </section>
 
-        {/* ================= FILTER KATEGORI ================= */}
-        <div className="flex items-center gap-2.5 flex-wrap pt-7">
-          {CATEGORIES.map((category) => {
-            const isActive = activeCategory === category;
-            return (
-              <button
-                key={category}
-                onClick={() => setActiveCategory(category)}
-                className={`px-5 py-2 rounded-full text-xs md:text-sm font-medium transition-all cursor-pointer ${
-                  isActive
-                    ? 'bg-[#231712] text-[#EFEAE2] shadow-sm'
-                    : 'bg-[#FAF7F2] text-[#5C4D46] border border-[#DDD3C6] hover:border-[#B65E2B] hover:text-[#2A1D18]'
-                }`}
-              >
-                {category}
-              </button>
-            );
-          })}
-        </div>
-      </section>
+        {/* ================= HEADING & SEARCH ================= */}
 
-      {/* ================= GRID KARTU CERITA ================= */}
-      <section className="w-full max-w-[1440px] mx-auto px-6 md:px-12 lg:px-16">
-        {filteredStories.length === 0 ? (
-          <div className="bg-[#FAF7F2] border border-[#E4DCD2] rounded-2xl p-12 text-center">
-            <p className="font-serif text-xl text-[#2A1D18]">
-              Belum ada cerita di kategori ini.
-            </p>
-            <p className="text-sm text-[#6E5D55] mt-2">
-              Jadilah yang pertama meletakkan bebanmu di sini secara anonim.
-            </p>
+        <section className="mt-6">
+
+          <div className="
+            flex
+            items-center
+            justify-between
+          ">
+
+            <h2 className="
+              font-serif
+              text-2xl
+              md:text-3xl
+              text-[#2A1D18]
+            ">
+              Catatan{' '}
+              <span className="text-[#C75A23]">
+                Anda
+              </span>
+            </h2>
+
+            <button
+              onClick={() => {
+                setIsSearchOpen(!isSearchOpen);
+                setSearchTerm('');
+              }}
+              className="
+                text-[#C75A23]
+                hover:text-[#9E4E21]
+                transition-colors
+                cursor-pointer
+              "
+              aria-label="Cari catatan"
+            >
+              <Search size={23} />
+            </button>
+
           </div>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 lg:gap-7">
-            {filteredStories.map((story, idx) => (
-              <motion.article
-                key={story.id}
-                initial={{ opacity: 0, y: 14 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.35, delay: idx * 0.04 }}
-                className="bg-[#FAF7F2] border border-[#E4DCD2] rounded-2xl p-6 md:p-7 shadow-sm hover:shadow-md transition-shadow flex flex-col justify-between"
+
+          {/* Search Input */}
+          <AnimatePresence>
+            {isSearchOpen && (
+              <motion.div
+                initial={{ opacity: 0, height: 0 }}
+                animate={{ opacity: 1, height: 'auto' }}
+                exit={{ opacity: 0, height: 0 }}
+                className="overflow-hidden"
               >
-                <div>
-                  {/* Baris Atas: Badge Kategori & Waktu */}
-                  <div className="flex items-center justify-between gap-3 mb-4">
-                    <span
-                      className={`text-[11px] uppercase tracking-wider font-semibold px-3 py-1 rounded-full ${
-                        CATEGORY_STYLES[story.category]
-                      }`}
-                    >
-                      {story.category}
-                    </span>
-                    <span className="text-xs text-[#8C7B72]">
-                      {story.timeAgo}
-                    </span>
-                  </div>
+                <input
+                  type="text"
+                  value={searchTerm}
+                  onChange={(e) =>
+                    setSearchTerm(e.target.value)
+                  }
+                  placeholder="Cari catatan..."
+                  className="
+                    mt-4
+                    w-full
+                    rounded-lg
+                    border
+                    border-[#D8CABB]
+                    bg-[#FAF7F2]
+                    px-4
+                    py-3
+                    text-sm
+                    text-[#2A1D18]
+                    outline-none
+                    focus:border-[#C75A23]
+                  "
+                />
+              </motion.div>
+            )}
+          </AnimatePresence>
 
-                  {/* Judul & Isi Cerita */}
-                  <h2 className="font-serif text-xl md:text-2xl text-[#2A1D18] leading-snug mb-3">
-                    {story.title}
-                  </h2>
-                  <p className="text-sm text-[#544640] leading-[1.8] font-normal">
-                    {story.content}
-                  </p>
-                </div>
+        </section>
 
-                {/* Footer Kartu: Reaksi Empati & Info Privasi */}
-                <div className="mt-6 pt-4 border-t border-[#ECE4D9] flex items-center justify-between">
-                  <button
-                    onClick={() => handleToggleRelate(story.id)}
-                    className={`inline-flex items-center gap-2 text-xs font-medium px-3.5 py-2 rounded-full border transition-all cursor-pointer ${
-                      story.isRelatableByMe
-                        ? 'bg-[#F5E1CE] border-[#D59B52] text-[#9A4A1C]'
-                        : 'bg-white border-[#E4DCD2] text-[#6E5D55] hover:border-[#B65E2B] hover:text-[#2A1D18]'
-                    }`}
+        {/* ================= GRID KARTU CATATAN ================= */}
+
+        <section className="mt-6">
+
+          {filteredNotes.length === 0 ? (
+
+            <div className="
+              py-12
+              text-center
+              text-[#6E5D55]
+            ">
+              <p className="font-serif text-xl">
+                Catatan tidak ditemukan.
+              </p>
+
+              <p className="text-sm mt-2">
+                Coba gunakan kata kunci lainnya.
+              </p>
+            </div>
+
+          ) : (
+
+            <div className="
+              grid
+              grid-cols-1
+              min-[520px]:grid-cols-3
+              gap-3
+              md:gap-4
+            ">
+
+              {filteredNotes.map((note, idx) => {
+
+                const hasContent =
+                  note.title.trim() !== '' ||
+                  note.plain_text.trim() !== '';
+
+                return (
+                  <motion.article
+                    key={note.id}
+                    initial={{
+                      opacity: 0,
+                      y: 12,
+                    }}
+                    animate={{
+                      opacity: 1,
+                      y: 0,
+                    }}
+                    transition={{
+                      duration: 0.35,
+                      delay: idx * 0.05,
+                    }}
+                    className={`
+                      ${NOTE_COLOR_STYLES[note.card_color]}
+                      min-h-[251px]
+                      rounded-xl
+                      p-[10px]
+                      shadow-lg
+                      overflow-hidden
+                      transition-shadow
+                      hover:shadow-xl
+                    `}
                   >
-                    <Heart
-                      className={`w-3.5 h-3.5 ${
-                        story.isRelatableByMe
-                          ? 'fill-[#B65E2B] text-[#B65E2B]'
-                          : ''
-                      }`}
-                    />
-                    <span>Aku juga ngerasain ({story.relates})</span>
-                  </button>
 
-                  <span className="inline-flex items-center gap-1.5 text-[11px] text-[#9A8A80]">
-                    <Lock className="w-3 h-3" />
-                    Anonim
-                  </span>
-                </div>
-              </motion.article>
-            ))}
-          </div>
-        )}
-      </section>
+                    {hasContent && (
+                      <>
 
-      {/* ================= MODAL TULIS CERITA ================= */}
+                        {/* Preview Catatan */}
+                        <div className="
+                          h-[124px]
+                          w-[95%]
+                          max-w-md
+                          mx-auto
+                          bg-white
+                          p-2
+                          overflow-hidden
+                          mt-2.5
+                          mb-3
+                        ">
+
+                          {/* Dekorasi titik */}
+                          <div className="flex justify-center gap-1.5 mb-2">
+
+                            {[0, 1, 2].map((i) => (
+                              <span
+                                key={i}
+                                className={`
+                                  w-2
+                                  h-2
+                                  rounded-full
+                                  ${NOTE_COLOR_STYLES[note.card_color]}
+                                `}
+                              />
+                            ))}
+
+                          </div>
+
+                          {/* Isi Preview */}
+                          <p className="
+                            font-mono
+                            text-[8px]
+                            leading-[1.3]
+                            text-[#39302A]
+                            text-justify
+                            whitespace-pre-wrap
+                            line-clamp-10
+                          ">
+                            {note.plain_text}
+                          </p>
+
+                        </div>
+
+                        {/* Judul Catatan */}
+                        <h3 className="
+                          font-serif
+                          text-base
+                          text-[#2A1D18]
+                          leading-tight
+                        ">
+                          {note.title}
+                        </h3>
+
+                        {/* Tanggal */}
+                        <p className="
+                          text-[7px]
+                          text-[#3A302A]
+                          mt-1
+                        ">
+                          {new Date(
+                            note.created_at
+                          ).toLocaleDateString('id-ID')}
+                        </p>
+
+                      </>
+                    )}
+
+                  </motion.article>
+                );
+              })}
+
+            </div>
+
+          )}
+
+        </section>
+
+      </main>
+
+      {/* ================= MODAL BUAT CATATAN ================= */}
+
       <AnimatePresence>
         {isModalOpen && (
+
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4"
+            className="
+              fixed
+              inset-0
+              z-50
+              bg-black/50
+              backdrop-blur-sm
+              flex
+              items-center
+              justify-center
+              p-4
+            "
             onClick={() => setIsModalOpen(false)}
           >
+
             <motion.div
-              initial={{ opacity: 0, scale: 0.95, y: 12 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 12 }}
+              initial={{
+                opacity: 0,
+                scale: 0.95,
+                y: 12,
+              }}
+              animate={{
+                opacity: 1,
+                scale: 1,
+                y: 0,
+              }}
+              exit={{
+                opacity: 0,
+                scale: 0.95,
+                y: 12,
+              }}
               onClick={(e) => e.stopPropagation()}
-              className="bg-[#FAF7F2] w-full max-w-xl rounded-2xl p-6 md:p-8 shadow-2xl border border-[#DDD3C6]"
+              className="
+                bg-[#FAF7F2]
+                w-full
+                max-w-xl
+                rounded-2xl
+                p-6
+                md:p-8
+                shadow-2xl
+                border
+                border-[#DDD3C6]
+              "
             >
-              <div className="flex items-start justify-between mb-5">
+
+              {/* Modal Header */}
+              <div className="
+                flex
+                items-start
+                justify-between
+                mb-5
+              ">
+
                 <div>
-                  <span className="inline-flex items-center gap-1.5 text-[11px] uppercase tracking-widest text-[#B65E2B] font-semibold">
-                    <Sparkles className="w-3.5 h-3.5" />
-                    100% Anonim
+
+                  <span className="
+                    text-[11px]
+                    uppercase
+                    tracking-widest
+                    text-[#B65E2B]
+                    font-semibold
+                  ">
+                    PRIVATE NOTES
                   </span>
-                  <h3 className="font-serif text-2xl md:text-3xl text-[#2A1D18] mt-1">
-                    Ceritakan Apa yang Kamu Rasakan
+
+                  <h3 className="
+                    font-serif
+                    text-2xl
+                    md:text-3xl
+                    text-[#2A1D18]
+                    mt-1
+                  ">
+                    Buat Catatan Baru
                   </h3>
+
                 </div>
+
                 <button
                   onClick={() => setIsModalOpen(false)}
-                  className="p-2 rounded-full hover:bg-[#EAE2D6] text-[#5C4D46] cursor-pointer"
+                  className="
+                    p-2
+                    rounded-full
+                    hover:bg-[#EAE2D6]
+                    text-[#5C4D46]
+                    cursor-pointer
+                  "
+                  aria-label="Tutup modal"
                 >
-                  <X className="w-5 h-5" />
+                  <X size={20} />
                 </button>
+
               </div>
 
-              <form onSubmit={handleAddStory} className="space-y-4">
+              {/* Form */}
+              <form
+                onSubmit={handleAddNote}
+                className="space-y-4"
+              >
+
+                {/* Pilihan Warna */}
                 <div>
-                  <label className="block text-xs font-medium text-[#5C4D46] mb-1.5">
-                    Pilih Topik
+
+                  <label className="
+                    block
+                    text-xs
+                    font-medium
+                    text-[#5C4D46]
+                    mb-2
+                  ">
+                    Pilih Warna Catatan
                   </label>
-                  <div className="flex flex-wrap gap-2">
-                    {CATEGORIES.filter((c) => c !== 'Semua').map((cat) => (
+
+                  <div className="flex gap-3">
+
+                    {CARD_COLORS.map((item) => (
+
                       <button
+                        key={item.value}
                         type="button"
-                        key={cat}
                         onClick={() =>
-                          setNewCategory(cat as Exclude<Category, 'Semua'>)
+                          setNewColor(item.value)
                         }
-                        className={`px-3.5 py-1.5 rounded-full text-xs font-medium transition-all cursor-pointer ${
-                          newCategory === cat
-                            ? 'bg-[#231712] text-[#EFEAE2]'
-                            : 'bg-white border border-[#DDD3C6] text-[#5C4D46] hover:border-[#B65E2B]'
-                        }`}
-                      >
-                        {cat}
-                      </button>
+                        title={item.label}
+                        aria-label={`Pilih warna ${item.label}`}
+                        aria-pressed={newColor === item.value}
+                        className={`
+                          w-9
+                          h-9
+                          rounded-full
+                          transition-all
+                          cursor-pointer
+                          ${newColor === item.value
+                            ? 'ring-2 ring-offset-2 ring-[#2A1D18] scale-110'
+                            : 'hover:scale-105'
+                          }
+                        `}
+                        style={{
+                          backgroundColor: item.color,
+                        }}
+                      />
+
                     ))}
+
                   </div>
+
                 </div>
 
+                {/* Judul */}
                 <div>
-                  <label className="block text-xs font-medium text-[#5C4D46] mb-1.5">
-                    Judul Singkat (Opsional)
+
+                  <label className="
+                    block
+                    text-xs
+                    font-medium
+                    text-[#5C4D46]
+                    mb-1.5
+                  ">
+                    Judul Catatan (Opsional)
                   </label>
+
                   <input
                     type="text"
                     value={newTitle}
-                    onChange={(e) => setNewTitle(e.target.value)}
-                    placeholder="Contoh: Hari ini rasanya berat banget..."
-                    className="w-full bg-white border border-[#DDD3C6] rounded-xl px-4 py-2.5 text-sm text-[#2A1D18] focus:outline-none focus:border-[#B65E2B]"
+                    onChange={(e) =>
+                      setNewTitle(e.target.value)
+                    }
+                    placeholder="Contoh: My Little Journal..."
+                    className="
+                      w-full
+                      bg-white
+                      border
+                      border-[#DDD3C6]
+                      rounded-xl
+                      px-4
+                      py-2.5
+                      text-sm
+                      text-[#2A1D18]
+                      focus:outline-none
+                      focus:border-[#B65E2B]
+                    "
                   />
+
                 </div>
 
+                {/* Isi Catatan */}
                 <div>
-                  <label className="block text-xs font-medium text-[#5C4D46] mb-1.5">
-                    Ceritamu
+
+                  <label className="
+                    block
+                    text-xs
+                    font-medium
+                    text-[#5C4D46]
+                    mb-1.5
+                  ">
+                    Isi Catatan
                   </label>
+
                   <textarea
-                    rows={5}
+                    rows={6}
                     required
                     value={newContent}
-                    onChange={(e) => setNewContent(e.target.value)}
-                    placeholder="Tuliskan semuanya di sini. Nggak akan ada yang menghakimi..."
-                    className="w-full bg-white border border-[#DDD3C6] rounded-xl px-4 py-3 text-sm text-[#2A1D18] leading-relaxed focus:outline-none focus:border-[#B65E2B] resize-none"
+                    onChange={(e) =>
+                      setNewContent(e.target.value)
+                    }
+                    placeholder="Tuliskan semua yang ingin kamu ceritakan..."
+                    className="
+                      w-full
+                      bg-white
+                      border
+                      border-[#DDD3C6]
+                      rounded-xl
+                      px-4
+                      py-3
+                      text-sm
+                      text-[#2A1D18]
+                      leading-relaxed
+                      focus:outline-none
+                      focus:border-[#B65E2B]
+                      resize-none
+                    "
                   />
+
                 </div>
 
-                <div className="flex items-center justify-end gap-3 pt-2">
+                {/* Tombol Aksi */}
+                <div className="
+                  flex
+                  items-center
+                  justify-end
+                  gap-3
+                  pt-2
+                ">
+
                   <button
                     type="button"
                     onClick={() => setIsModalOpen(false)}
-                    className="px-5 py-2.5 rounded-full text-xs font-medium text-[#5C4D46] hover:bg-[#EAE2D6] cursor-pointer"
+                    className="
+                      px-5
+                      py-2.5
+                      rounded-full
+                      text-xs
+                      font-medium
+                      text-[#5C4D46]
+                      hover:bg-[#EAE2D6]
+                      cursor-pointer
+                    "
                   >
                     Batal
                   </button>
+
                   <button
                     type="submit"
-                    className="px-6 py-2.5 rounded-full text-xs md:text-sm font-medium bg-[#231712] hover:bg-[#3A271F] text-[#EFEAE2] transition-all cursor-pointer"
+                    className="
+                      px-6
+                      py-2.5
+                      rounded-full
+                      text-xs
+                      md:text-sm
+                      font-medium
+                      bg-[#281B15]
+                      hover:bg-[#493027]
+                      text-white
+                      transition-all
+                      cursor-pointer
+                    "
                   >
-                    Kirim Anonim
+                    Simpan Catatan
                   </button>
+
                 </div>
+
               </form>
+
             </motion.div>
+
           </motion.div>
+
         )}
       </AnimatePresence>
+
     </div>
   );
 }
