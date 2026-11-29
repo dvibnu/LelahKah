@@ -1,8 +1,8 @@
 'use client';
 
-import React, { useEffect, useRef } from 'react';
-import { motion } from 'framer-motion';
-import { MessageSquareQuote, MapPin } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
+import { MessageSquareQuote, MapPin, X } from 'lucide-react';
 import Link from 'next/link';
 import Navbar from './navbar';
 
@@ -74,10 +74,41 @@ const MAP_PINS = [
   { id: 6, top: '68%', left: '91%' },
 ];
 
+type CardColor = 'orange' | 'sage' | 'wine';
+
+const CARD_COLORS: { value: CardColor; label: string; color: string }[] = [
+  { value: 'orange', label: 'Orange', color: '#FF9B1B' },
+  { value: 'sage', label: 'Sage', color: '#74815F' },
+  { value: 'wine', label: 'Wine', color: '#84332F' },
+];
+
 export default function Home() {
   const containerRef = useRef<HTMLDivElement>(null);
   const trackRef = useRef<HTMLDivElement>(null);
   const cardRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [newTitle, setNewTitle] = useState('');
+  const [newContent, setNewContent] = useState('');
+  const [newColor, setNewColor] = useState<CardColor>('orange');
+
+  const handleAddNote = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newContent.trim()) return;
+
+    const draft = {
+      title: newTitle.trim() || 'Catatan Tanpa Judul',
+      content: newContent.trim(),
+      card_color: newColor,
+    };
+
+    // TODO: kirim `draft` ke backend / simpan ke state bersama di sini
+    console.log(draft);
+
+    setNewTitle('');
+    setNewContent('');
+    setNewColor('orange');
+    setIsModalOpen(false);
+  };  
 
   useEffect(() => {
     let animationFrameId: number;
@@ -173,7 +204,10 @@ export default function Home() {
               Cerita apa saja tanpa dihakimi. Semuanya bisa kamu hapus kapanpun.
             </p>
 
-            <button className="mt-6 inline-flex items-center gap-2.5 bg-[#231712]/90 hover:bg-[#231712] text-[#EFEAE2] text-xs md:text-sm font-medium px-6 py-3 rounded-xl border border-white/15 backdrop-blur-sm transition-all cursor-pointer">
+            <button
+              onClick={() => setIsModalOpen(true)}
+              className="mt-6 inline-flex items-center gap-2.5 bg-[#231712]/90 hover:bg-[#231712] text-[#EFEAE2] text-xs md:text-sm font-medium px-6 py-3 rounded-xl border border-white/15 backdrop-blur-sm transition-all cursor-pointer"
+            >
               <MessageSquareQuote className="w-4 h-4 text-[#E88D4F]" />
               <span>Ceritakan Harimu</span>
             </button>
@@ -346,6 +380,120 @@ export default function Home() {
           </div>
         </div>
       </section>
+      {/* modal untuk catatan*/}
+      <AnimatePresence>
+        {isModalOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4"
+            onClick={() => setIsModalOpen(false)}
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95, y: 12 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.95, y: 12 }}
+              onClick={(e) => e.stopPropagation()}
+              className="bg-[#FAF7F2] w-full max-w-xl rounded-2xl p-6 md:p-8 shadow-2xl border border-[#DDD3C6]"
+            >
+              {/* Header */}
+              <div className="flex items-start justify-between mb-5">
+                <div>
+                  <span className="text-[11px] uppercase tracking-widest text-[#B65E2B] font-semibold">
+                    PRIVATE NOTES
+                  </span>
+                  <h3 className="font-serif text-2xl md:text-3xl text-[#2A1D18] mt-1">
+                    Buat Catatan Baru
+                  </h3>
+                </div>
+
+                <button
+                  onClick={() => setIsModalOpen(false)}
+                  className="p-2 rounded-full hover:bg-[#EAE2D6] text-[#5C4D46] cursor-pointer"
+                  aria-label="Tutup modal"
+                >
+                  <X size={20} />
+                </button>
+              </div>
+
+              {/* Form */}
+              <form onSubmit={handleAddNote} className="space-y-4">
+                {/* Pilihan Warna */}
+                <div>
+                  <label className="block text-xs font-medium text-[#5C4D46] mb-2">
+                    Pilih Warna Catatan
+                  </label>
+                  <div className="flex gap-3">
+                    {CARD_COLORS.map((item) => (
+                      <button
+                        key={item.value}
+                        type="button"
+                        onClick={() => setNewColor(item.value)}
+                        title={item.label}
+                        aria-label={`Pilih warna ${item.label}`}
+                        aria-pressed={newColor === item.value}
+                        className={`w-9 h-9 rounded-full transition-all cursor-pointer ${
+                          newColor === item.value
+                            ? 'ring-2 ring-offset-2 ring-[#2A1D18] scale-110'
+                            : 'hover:scale-105'
+                        }`}
+                        style={{ backgroundColor: item.color }}
+                      />
+                    ))}
+                  </div>
+                </div>
+
+                {/* Judul */}
+                <div>
+                  <label className="block text-xs font-medium text-[#5C4D46] mb-1.5">
+                    Judul Catatan (Opsional)
+                  </label>
+                  <input
+                    type="text"
+                    value={newTitle}
+                    onChange={(e) => setNewTitle(e.target.value)}
+                    placeholder="Contoh: My Little Journal..."
+                    className="w-full bg-white border border-[#DDD3C6] rounded-xl px-4 py-2.5 text-sm text-[#2A1D18] focus:outline-none focus:border-[#B65E2B]"
+                  />
+                </div>
+
+                {/* Isi */}
+                <div>
+                  <label className="block text-xs font-medium text-[#5C4D46] mb-1.5">
+                    Isi Catatan
+                  </label>
+                  <textarea
+                    rows={6}
+                    required
+                    value={newContent}
+                    onChange={(e) => setNewContent(e.target.value)}
+                    placeholder="Tuliskan semua yang ingin kamu ceritakan..."
+                    className="w-full bg-white border border-[#DDD3C6] rounded-xl px-4 py-3 text-sm text-[#2A1D18] leading-relaxed focus:outline-none focus:border-[#B65E2B] resize-none"
+                  />
+                </div>
+
+                {/* Tombol Aksi */}
+                <div className="flex items-center justify-end gap-3 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setIsModalOpen(false)}
+                    className="px-5 py-2.5 rounded-full text-xs font-medium text-[#5C4D46] hover:bg-[#EAE2D6] cursor-pointer"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="submit"
+                    className="px-6 py-2.5 rounded-full text-xs md:text-sm font-medium bg-[#281B15] hover:bg-[#493027] text-white transition-all cursor-pointer"
+                  >
+                    Simpan Catatan
+                  </button>
+                </div>
+              </form>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>      
     </div>
   );
 }
