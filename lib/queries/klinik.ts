@@ -1,0 +1,42 @@
+import { createClient } from '@/lib/supabase/client';
+
+export async function getActiveClinics() {
+  const supabase = createClient();
+
+  const { data, error } = await supabase
+    .from('locations')
+    .select(`
+      id,
+      name,
+      city,
+      district,
+      address,
+      lat,
+      lng,
+      phone,
+      website_url,
+      clinics!inner (
+        facility_type,
+        bpjs_accepted,
+        emergency_available,
+        operating_hours,
+        clinic_service_offerings (
+          price_min,
+          price_max,
+          is_active,
+          service_catalog (
+            id,
+            code,
+            name,
+            description
+          )
+        )
+      )
+    `)
+    .eq('location_type', 'clinic')
+    .eq('is_active', true)
+    .order('name', { ascending: true });
+
+  if (error) throw error;
+  return data;
+}

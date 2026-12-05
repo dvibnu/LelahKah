@@ -1,185 +1,419 @@
 'use client';
 
-import { useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowRight,
-  Filter,
-  MapPin,
-  Phone,
-  PhoneCall,
   Search,
+  PhoneCall,
+  Filter,
+  X,
+  MapPin,
+  Clock,
+  ExternalLink,
+  ShieldCheck,
+  AlertCircle,
 } from 'lucide-react';
-import Navbar from './navbar';
+import { getActiveClinics } from '@/lib/queries/klinik';
+import {
+  ClinicCard,
+  ClinicItem,
+  formatRupiah,
+} from '@/components/klinikcard';
+import Navbar from '@/components/navbar';
 
-interface Clinic {
-  id: number;
-  name: string;
-  city: string;
-  address: string;
-  price: string;
-  description: string;
-  featured?: boolean;
-}
-
-const CLINICS: Clinic[] = [
-  {
-    id: 1,
-    name: 'Klinik ABCD',
-    city: 'Semarang',
-    address: 'Semarang, Indonesia',
-    price: 'Rp. 100.000 - Rp. 150.000',
-    description:
-      'Menyediakan layanan konseling umum, pengobatan penyakit kejiwaan, hingga keinginan bunuh diri',
-  },
-  {
-    id: 2,
-    name: 'Klinik ABCD',
-    city: 'Semarang',
-    address: 'Semarang, Indonesia',
-    price: 'Rp. 100.000 - Rp. 150.000',
-    description:
-      'Menyediakan layanan konseling umum, pengobatan penyakit kejiwaan, hingga keinginan bunuh diri',
-    featured: true,
-  },
-];
-
-export default function Klinik() {
-  const [selectedCity, setSelectedCity] = useState('Semua daerah');
-  const visibleClinics = CLINICS.filter(
-    (clinic) => selectedCity === 'Semua daerah' || clinic.city === selectedCity
+export default function KlinikPageContent() {
+  const [clinics, setClinics] = useState<ClinicItem[]>([]);
+  const [selectedDistrict, setSelectedDistrict] = useState<string>('all');
+  const [onlyBpjs, setOnlyBpjs] = useState<boolean>(false);
+  const [onlyEmergency, setOnlyEmergency] = useState<boolean>(false);
+  const [activeClinicModal, setActiveClinicModal] = useState<ClinicItem | null>(
+    null
   );
+  const [showEmergencyModal, setShowEmergencyModal] = useState<boolean>(false);
+  const [loading, setLoading] = useState<boolean>(true);
+
+  const listSectionRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    async function loadClinics() {
+      try {
+        const data = await getActiveClinics();
+        setClinics((data as unknown as ClinicItem[]) || []);
+      } catch (err) {
+        console.error('Gagal mengambil data klinik:', err);
+      } finally {
+        setLoading(false);
+      }
+    }
+    loadClinics();
+  }, []);
+
+  // Ambil daftar daerah/kecamatan unik secara dinamis dari database
+  const districts = useMemo(() => {
+    const unique = new Set<string>();
+    clinics.forEach((c) => {
+      if (c.district) unique.add(c.district);
+    });
+    return Array.from(unique).sort();
+  }, [clinics]);
+
+  // Filter klinik berdasarkan daerah, BPJS, dan Darurat
+  const filteredClinics = useMemo(() => {
+    return clinics.filter((c) => {
+      if (selectedDistrict !== 'all' && c.district !== selectedDistrict) {
+        return false;
+      }
+      if (onlyBpjs && !c.clinics.bpjs_accepted) return false;
+      if (onlyEmergency && !c.clinics.emergency_available) return false;
+      return true;
+    });
+  }, [clinics, selectedDistrict, onlyBpjs, onlyEmergency]);
+
+  const scrollToClinics = () => {
+    listSectionRef.current?.scrollIntoView({ behavior: 'smooth' });
+  };
 
   return (
-    <main className="min-h-screen bg-[#F4ECE1] pb-10 text-[#2A1D18]">
+    <>
       <Navbar />
 
-      <section className="mx-auto w-full max-w-[1440px] px-6 md:px-12 lg:px-16">
-        <div className="relative h-[304px] overflow-hidden rounded-lg bg-[#392C34] shadow-[0_12px_24px_rgba(54,39,28,0.2)] sm:h-[380px] lg:h-[480px]">
-          <img
-            src="https://images.unsplash.com/photo-1573497620053-ea5300f94f21?auto=format&fit=crop&w=1800&q=85"
-            alt="Sesi konseling bersama seorang profesional"
-            className="h-full w-full object-cover object-center"
+      <div className="max-w-6xl mx-auto px-4 py-8">
+        {/* 1. HERO BANNER */}
+        <div className="relative rounded-3xl overflow-hidden min-h-[360px] md:min-h-[420px] flex items-end p-8 md:p-12 shadow-md bg-[#3B2B20]">
+          {/* Background Image - ganti '/hero-klinik.jpg' sesuai nama file gambarmu di folder public/ */}
+          <div
+            className="absolute inset-0 bg-cover bg-center"
+            style={{ backgroundImage: "url('/hero-klinik.jpg')" }}
           />
-          <div className="absolute inset-0 bg-gradient-to-r from-[#21151B]/65 via-[#21151B]/25 to-transparent" />
+          {/* Overlay gradasi agar teks putih kontras & mudah dibaca */}
+          <div className="absolute inset-0 bg-gradient-to-r from-[#1E1610]/85 via-[#1E1610]/50 to-transparent" />
 
-          <div className="absolute left-6 top-1/2 max-w-[620px] -translate-y-1/2 text-white sm:left-8 lg:left-12">
-            <h1 className="font-serif text-[28px] leading-tight sm:text-4xl lg:text-5xl">
+          {/* Konten Kiri Hero */}
+          <div className="relative z-10 max-w-lg my-auto">
+            <h1 className="font-serif text-4xl md:text-5xl text-white leading-tight">
               Temukan Klinik Terdekat
             </h1>
-            <p className="mt-1.5 max-w-[370px] text-[10px] leading-[1.45] text-white/90 sm:text-sm">
-              Mari mulai tulis kisahmu di sini. Temukan ketenangan dengan
-              menuliskan pikiran.
+            <p className="text-sm md:text-base text-white/90 mt-3 leading-relaxed">
+              Jangan memendamnya sendirian. Temukan layanan konseling psikolog,
+              psikiater, dan fasilitas kesehatan mental terpercaya di sekitarmu.
             </p>
-            <a
-              href="#daftar-klinik"
-              className="mt-2.5 inline-flex items-center gap-1.5 rounded-full bg-[#211A17] px-3 py-1.5 text-[10px] font-medium text-white transition-colors hover:bg-[#382922] sm:mt-4 sm:px-4 sm:py-2 sm:text-xs"
+
+            <button
+              type="button"
+              onClick={scrollToClinics}
+              className="mt-6 inline-flex items-center gap-2.5 px-5 py-2.5 rounded-full bg-[#1F1A17] hover:bg-[#B64918] text-white text-sm font-medium transition-colors shadow-md cursor-pointer"
             >
-              <Search className="h-3 w-3" />
+              <Search className="w-4 h-4" />
               Telusuri Klinik
-            </a>
+            </button>
           </div>
 
-          <a
-            href="tel:112"
-            className="absolute bottom-12 right-3 inline-flex items-center gap-2 rounded-full bg-[#F20D18] px-3 py-2 text-[9px] font-semibold text-white shadow-md transition-colors hover:bg-red-700 sm:bottom-14 sm:right-5 sm:px-4 sm:text-[11px]"
-          >
-            Hubungi Nomor Darurat
-            <PhoneCall className="h-3.5 w-3.5" />
-          </a>
-          <a
-            href="tel:112"
-            aria-label="Hubungi nomor darurat"
-            className="absolute bottom-3 right-3 flex h-8 w-8 items-center justify-center rounded-full bg-[#F20D18] text-white shadow-md transition-colors hover:bg-red-700 sm:bottom-4 sm:right-5 sm:h-9 sm:w-9"
-          >
-            <Phone className="h-4 w-4" />
-          </a>
+          {/* Tombol Darurat Interaktif (Bulat saat normal, melebar saat di-hover) */}
+          <div className="relative z-10 ml-auto">
+            <button
+              type="button"
+              onClick={() => setShowEmergencyModal(true)}
+              aria-label="Hubungi Nomor Darurat"
+              className="group flex items-center justify-end h-12 w-12 hover:w-[235px] rounded-full bg-[#DC2626] hover:bg-[#B91C1C] text-white shadow-lg transition-all duration-300 ease-out overflow-hidden cursor-pointer"
+            >
+              <span className="whitespace-nowrap text-xs md:text-sm font-semibold opacity-0 max-w-0 group-hover:opacity-100 group-hover:max-w-[180px] group-hover:pl-5 group-hover:pr-2 transition-all duration-300 ease-out">
+                Hubungi Nomor Darurat
+              </span>
+              <span className="w-12 h-12 flex items-center justify-center shrink-0">
+                <PhoneCall className="w-5 h-5" />
+              </span>
+            </button>
+          </div>
         </div>
-      </section>
 
-      <section
-        id="daftar-klinik"
-        className="mx-auto w-full max-w-[1440px] px-6 pt-5 md:px-12 lg:px-16 lg:pt-8"
-      >
-        <div className="mb-3 flex items-center justify-between gap-4 sm:mb-5">
+        {/* 2. HEADER SECTION & FILTER DAERAH */}
+        <div
+          ref={listSectionRef}
+          className="mt-12 mb-6 flex flex-col md:flex-row md:items-end justify-between gap-4"
+        >
           <div>
-            <h2 className="font-serif text-[28px] leading-tight sm:text-4xl">
-              <span className="text-[#B65E2B]">Klinik</span> Terdekat
+            <h2 className="font-serif text-3xl md:text-4xl text-[#2C241E]">
+              Klinik Terdekat
             </h2>
-            <p className="mt-1 text-[9px] text-[#6E5D55] sm:text-xs">
-              Atasi lelahmu. Temukan klinik konseling terdekat
+            <p className="text-sm text-[#5C534A] mt-1">
+              Atasi lelahmu. Temukan layanan konseling dan bantuan profesional
+              terkurasi.
             </p>
           </div>
 
-          <label className="flex h-7 w-[128px] shrink-0 items-center gap-1.5 rounded-lg border border-[#9D9185] px-2 text-[9px] text-[#6E5D55] sm:h-9 sm:w-40 sm:px-3 sm:text-xs">
-            <Filter className="h-3 w-3 shrink-0 text-[#2A1D18]" />
-            <span className="sr-only">Pilih daerah</span>
-            <select
-              value={selectedCity}
-              onChange={(event) => setSelectedCity(event.target.value)}
-              className="w-full cursor-pointer appearance-none bg-transparent outline-none"
-            >
-              <option value="Semua daerah">Pilih Daerah</option>
-              <option value="Semarang">Semarang</option>
-            </select>
-          </label>
-        </div>
-
-        <div className="grid grid-cols-1 gap-3 min-[540px]:grid-cols-2 min-[540px]:gap-3">
-          {visibleClinics.map((clinic) => (
-            <article
-              key={clinic.id}
-              className={`grid min-h-[72px] grid-cols-1 gap-y-1 rounded-xl px-3 py-2.5 shadow-[0_8px_18px_rgba(59,42,29,0.16)] min-[540px]:grid-cols-[1fr_auto] min-[540px]:gap-x-2 min-[540px]:px-3.5 min-[540px]:py-2.5 ${
-                clinic.featured
-                  ? 'bg-gradient-to-r from-[#D99A4E] to-[#B8491D] text-white'
-                  : 'bg-[#F8F1E8] text-[#2A1D18]'
+          {/* Filter Controls */}
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => setOnlyBpjs(!onlyBpjs)}
+              className={`px-3.5 py-2 rounded-xl text-xs font-medium border transition-colors cursor-pointer ${
+                onlyBpjs
+                  ? 'bg-[#B64918] text-white border-[#B64918]'
+                  : 'bg-[#FAF7F2] text-[#4A4138] border-[#DED5C3] hover:border-[#B64918]'
               }`}
             >
-              <div className="min-w-0 flex-1">
-                <h3 className="font-serif text-[18px] leading-tight sm:text-[20px]">
-                  {clinic.name}
-                </h3>
-                <p
-                  className={`mt-1 max-w-[270px] text-[7px] leading-[1.35] sm:text-[8px] ${
-                    clinic.featured ? 'text-white/80' : 'text-[#82756A]'
-                  }`}
-                >
-                  {clinic.description}
-                </p>
-              </div>
+              Menerima BPJS
+            </button>
 
-              <div className="flex shrink-0 flex-col gap-0.5 min-[540px]:col-start-2 min-[540px]:row-start-1 min-[540px]:pt-0.5">
-                <p className="flex items-center gap-1 text-[7px] min-[540px]:text-[8px]">
-                  <MapPin className="h-2 w-2" />
-                  {clinic.address}
-                </p>
-                <p className="flex items-center gap-1 text-[7px] min-[540px]:text-[8px]">
-                  <MapPin className="h-2 w-2" />
-                  {clinic.price}
-                </p>
-              </div>
+            <button
+              type="button"
+              onClick={() => setOnlyEmergency(!onlyEmergency)}
+              className={`px-3.5 py-2 rounded-xl text-xs font-medium border transition-colors cursor-pointer ${
+                onlyEmergency
+                  ? 'bg-[#DC2626] text-white border-[#DC2626]'
+                  : 'bg-[#FAF7F2] text-[#4A4138] border-[#DED5C3] hover:border-[#DC2626]'
+              }`}
+            >
+              Layanan Darurat
+            </button>
 
-              <a
-                href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${clinic.name}, ${clinic.city}`)}`}
-                target="_blank"
-                rel="noreferrer"
-                className={`mt-1 inline-flex items-center gap-1 self-end justify-self-end whitespace-nowrap text-[8px] min-[540px]:col-start-2 min-[540px]:row-start-2 min-[540px]:mt-0 ${
-                  clinic.featured ? 'text-white' : 'text-[#C36B3E]'
-                }`}
+            {/* Dropdown Pilih Daerah */}
+            <div className="relative inline-flex items-center">
+              <Filter className="w-3.5 h-3.5 text-[#5C534A] absolute left-3.5 pointer-events-none" />
+              <select
+                value={selectedDistrict}
+                onChange={(e) => setSelectedDistrict(e.target.value)}
+                aria-label="Pilih Daerah"
+                className="pl-9 pr-8 py-2 rounded-xl text-xs font-medium bg-[#FAF7F2] text-[#2C241E] border border-[#DED5C3] focus:outline-none focus:border-[#B64918] cursor-pointer"
               >
-                Lihat lebih lanjut
-                <ArrowRight className="h-3 w-3" />
-              </a>
-            </article>
-          ))}
-          {Array.from({ length: 4 }, (_, index) => (
-            <div
-              key={`placeholder-${index}`}
-              aria-hidden="true"
-              className="h-[72px] rounded-xl bg-[#F5EDE3] shadow-[0_8px_18px_rgba(59,42,29,0.16)]"
-            />
-          ))}
+                <option value="all">Pilih Daerah (Semua)</option>
+                {districts.map((dist) => (
+                  <option key={dist} value={dist}>
+                    {dist}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
         </div>
-      </section>
-    </main>
+
+        {/* 3. GRID CARD KLINIK DINAMIS */}
+        {loading ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            {[1, 2, 3, 4].map((n) => (
+              <div
+                key={n}
+                className="h-48 rounded-2xl bg-[#EFEAE0] animate-pulse"
+              />
+            ))}
+          </div>
+        ) : filteredClinics.length === 0 ? (
+          <div className="p-8 rounded-2xl bg-[#F4EFE6] border border-[#E5DEC9] text-center">
+            <p className="text-sm text-[#5C534A]">
+              Tidak ada klinik yang sesuai dengan filter yang dipilih.
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedDistrict('all');
+                setOnlyBpjs(false);
+                setOnlyEmergency(false);
+              }}
+              className="mt-3 text-xs font-medium text-[#B64918] underline cursor-pointer"
+            >
+              Reset Filter
+            </button>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            {filteredClinics.map((clinic) => (
+              <ClinicCard
+                key={clinic.id}
+                clinic={clinic}
+                isSelected={activeClinicModal?.id === clinic.id}
+                onSelect={(item) => setActiveClinicModal(item)}
+              />
+            ))}
+          </div>
+        )}
+
+        {/* 4. MODAL DETAIL KLINIK & RINCIAN LAYANAN */}
+        {activeClinicModal && (
+          <div
+            onClick={() => setActiveClinicModal(null)}
+            className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="bg-[#FAF7F2] border border-[#E5DEC9] rounded-3xl max-w-2xl w-full max-h-[85vh] overflow-y-auto p-6 md:p-8 shadow-2xl"
+            >
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <div className="flex flex-wrap items-center gap-2 mb-2">
+                    <span className="text-xs font-medium px-2.5 py-0.5 rounded-full bg-[#E7DEC8] text-[#6B4E35]">
+                      {activeClinicModal.clinics.facility_type}
+                    </span>
+                    {activeClinicModal.clinics.bpjs_accepted && (
+                      <span className="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
+                        <ShieldCheck className="w-3.5 h-3.5" /> Menerima BPJS
+                      </span>
+                    )}
+                    {activeClinicModal.clinics.emergency_available && (
+                      <span className="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-800">
+                        <AlertCircle className="w-3.5 h-3.5" /> IGD 24 Jam
+                      </span>
+                    )}
+                  </div>
+                  <h3 className="font-serif text-3xl text-[#B64918]">
+                    {activeClinicModal.name}
+                  </h3>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setActiveClinicModal(null)}
+                  className="p-2 rounded-full hover:bg-black/5 text-[#5C534A] cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              {/* Info Alamat, Telepon & Jam Operasional */}
+              <div className="mt-4 space-y-2 text-sm text-[#4A4138] bg-[#F4EFE6] p-4 rounded-2xl border border-[#E5DEC9]">
+                <p className="flex items-start gap-2">
+                  <MapPin className="w-4 h-4 text-[#B64918] shrink-0 mt-0.5" />
+                  <span>{activeClinicModal.address}</span>
+                </p>
+                {activeClinicModal.phone && (
+                  <p className="flex items-center gap-2">
+                    <PhoneCall className="w-4 h-4 text-[#B64918] shrink-0" />
+                    <span>{activeClinicModal.phone}</span>
+                  </p>
+                )}
+                {activeClinicModal.clinics.operating_hours && (
+                  <div className="flex items-start gap-2">
+                    <Clock className="w-4 h-4 text-[#B64918] shrink-0 mt-0.5" />
+                    <div className="text-xs space-y-0.5">
+                      {Object.entries(
+                        activeClinicModal.clinics.operating_hours
+                      ).map(([key, val]) => (
+                        <p key={key}>
+                          <span className="capitalize font-medium">
+                            {key.replace('_', ' - ')}:
+                          </span>{' '}
+                          {val}
+                        </p>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Daftar Layanan & Penjelasan dari service_catalog.description */}
+              <div className="mt-6">
+                <h4 className="font-serif text-xl text-[#2C241E] mb-3">
+                  Layanan Tersedia
+                </h4>
+                <div className="space-y-3">
+                  {activeClinicModal.clinics.clinic_service_offerings
+                    .filter((o) => o.is_active)
+                    .map((offering) => (
+                      <div
+                        key={offering.service_catalog.id}
+                        className="p-4 rounded-2xl bg-white border border-[#E5DEC9]"
+                      >
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+                          <p className="font-semibold text-sm text-[#2C241E]">
+                            {offering.service_catalog.name}
+                          </p>
+                          <span className="text-xs font-semibold text-[#B64918]">
+                            {offering.price_min === 0 &&
+                            offering.price_max === 0
+                              ? 'Gratis / BPJS'
+                              : offering.price_min !== null &&
+                                offering.price_max !== null
+                              ? `${formatRupiah(offering.price_min)} - ${formatRupiah(
+                                  offering.price_max
+                                )}`
+                              : 'Hubungi klinik'}
+                          </span>
+                        </div>
+                        {offering.service_catalog.description && (
+                          <p className="text-xs text-[#5C534A] mt-1.5 leading-relaxed">
+                            {offering.service_catalog.description}
+                          </p>
+                        )}
+                      </div>
+                    ))}
+                </div>
+              </div>
+
+              {/* Tombol Aksi Bawah */}
+              <div className="mt-6 flex flex-wrap gap-3 justify-end">
+                {activeClinicModal.lat && activeClinicModal.lng && (
+                  <a
+                    href={`https://www.google.com/maps/search/?api=1&query=${activeClinicModal.lat},${activeClinicModal.lng}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-[#DED5C3] text-xs font-medium text-[#2C241E] hover:bg-[#F4EFE6]"
+                  >
+                    Buka di Google Maps
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </a>
+                )}
+                {activeClinicModal.phone && (
+                  <a
+                    href={`tel:${activeClinicModal.phone.replace(/[^0-9+]/g, '')}`}
+                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#B64918] hover:bg-[#9A3C12] text-white text-xs font-medium"
+                  >
+                    <PhoneCall className="w-3.5 h-3.5" />
+                    Hubungi Klinik
+                  </a>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* 5. MODAL KONTAK DARURAT KRISIS */}
+        {showEmergencyModal && (
+          <div
+            onClick={() => setShowEmergencyModal(false)}
+            className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="bg-[#FAF7F2] border border-[#E5DEC9] rounded-3xl max-w-md w-full p-6 shadow-2xl"
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold px-3 py-1 rounded-full bg-rose-100 text-rose-700">
+                  Bantuan Krisis 24 Jam
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowEmergencyModal(false)}
+                  className="p-1.5 rounded-full hover:bg-black/5 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <h3 className="font-serif text-2xl text-[#2C241E] mt-3">
+                Kamu Tidak Sendirian
+              </h3>
+              <p className="text-xs text-[#5C534A] mt-1.5 leading-relaxed">
+                Jika kamu atau orang terdekat sedang berada dalam kondisi darurat
+                emosional atau berisiko menyakiti diri sendiri, segera hubungi
+                layanan bantuan profesional berikut:
+              </p>
+              <div className="mt-4 space-y-2.5">
+                <a
+                  href="tel:119"
+                  className="flex items-center justify-between p-3.5 rounded-2xl bg-[#DC2626] text-white font-medium text-sm"
+                >
+                  <span>Layanan Darurat Kemenkes (119 ext 8)</span>
+                  <PhoneCall className="w-4 h-4" />
+                </a>
+                <a
+                  href="tel:0246722565"
+                  className="flex items-center justify-between p-3.5 rounded-2xl bg-[#F4EFE6] border border-[#E5DEC9] text-[#2C241E] font-medium text-sm"
+                >
+                  <span>IGD RSJD Dr. Amino Semarang</span>
+                  <PhoneCall className="w-4 h-4 text-[#B64918]" />
+                </a>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    </>
   );
 }
