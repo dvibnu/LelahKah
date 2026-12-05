@@ -10,6 +10,7 @@ export default function Navbar() {
   const isHome = pathname === '/';
   const isCerita = pathname === '/cerita';
   const isKlinik = pathname === '/klinik';
+  const isTempatTenang = pathname === '/tempattenang';
 
   return (
     <header className="mx-auto flex w-full max-w-[1440px] items-center justify-between px-6 py-5 md:px-12 md:py-6 lg:px-16">
@@ -56,8 +57,13 @@ export default function Navbar() {
           Klinik
         </Link>
         <Link
-          href="/#tempat-tenang"
-          className="hover:text-[#2A1D18] transition-colors"
+          href="/tempattenang"
+          className={`transition-colors ${
+            isTempatTenang
+              ? 'text-[#B65E2B] font-semibold'
+              : 'hover:text-[#2A1D18]'
+          }`}
+          aria-current={isTempatTenang ? 'page' : undefined}
         >
           Tempat Tenang
         </Link>
