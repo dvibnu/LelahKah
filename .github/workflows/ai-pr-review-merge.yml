@@ -1,0 +1,97 @@
+name: AI PR Review & Auto Merge
+
+on:
+  pull_request:
+    branches: [ main ]
+    types: [ opened, synchronize, reopened ]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  build-and-ai-review:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run Next.js Build Check
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL || 'https://placeholder.supabase.co' }}
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY || 'placeholder-key' }}
+        run: npm run build
+
+      - name: Get PR Diff
+        id: diff
+        run: |
+          git diff origin/${{ github.base_ref }}...HEAD -- ':!package-lock.json' > pr_diff.txt
+          head -c 25000 pr_diff.txt > pr_diff_trimmed.txt
+
+      - name: Review Code with Gemini AI
+        id: ai_review
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          node -e '
+          const fs = require("fs");
+          async function run() {
+            const diff = fs.readFileSync("pr_diff_trimmed.txt", "utf8");
+            const prompt = `Kamu adalah Senior Software Engineer yang mereview Pull Request aplikasi Next.js + Supabase (LelahKah).
+Periksa diff berikut dari segi bug fatal, celah keamanan (seperti API key bocor), dan error logika.
+Berikan review singkat dalam Bahasa Indonesia (maksimal 5 poin).
+Di baris PALING AKHIR, tulis persis salah satu kata berikut:
+VERDICT: APPROVED (jika kode aman untuk di-merge)
+VERDICT: REJECTED (jika ada bug fatal atau rahasia yang bocor)
+
+Diff kode:
+${diff}`;
+
+            const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${process.env.GEMINI_API_KEY}`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                contents: [{ parts: [{ text: prompt }] }]
+              })
+            });
+
+            const data = await res.json();
+            const reply = data?.candidates?.[0]?.content?.parts?.[0]?.text || "VERDICT: REJECTED\nGagal mendapatkan respon dari AI.";
+            fs.writeFileSync("review_comment.txt", reply);
+
+            const isApproved = reply.includes("VERDICT: APPROVED");
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, `approved=${isApproved}\n`);
+          }
+          run();
+          '
+
+      - name: Post AI Review Comment on PR
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          gh pr comment "$PR_NUMBER" --repo "$REPO" --body-file review_comment.txt
+
+      - name: Auto Merge PR if Approved
+        if: steps.ai_review.outputs.approved == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          gh pr merge "$PR_NUMBER" --repo "$REPO" --squash --delete-branch
