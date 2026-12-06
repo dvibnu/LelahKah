@@ -23,3 +23,35 @@ body {
   background-color: #F7F2EA;
   color: #2C241E;
 }
+
+/* Area editor Tiptap */
+.tiptap {
+  min-height: 200px;
+  outline: none;
+  width: 100%;
+  color: #2A1D18;
+}
+
+/* Paragraf */
+.tiptap p {
+  margin-bottom: 12px;
+  line-height: 1.8;
+}
+
+/* Heading */
+.tiptap h1 {
+  font-size: 1.5rem;
+  font-weight: bold;
+  margin-bottom: 12px;
+}
+
+.tiptap h2 {
+  font-size: 1.25rem;
+  font-weight: bold;
+  margin-bottom: 10px;
+}
+
+/* Fokus editor */
+.tiptap:focus {
+  outline: none;
+}
