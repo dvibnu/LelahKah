@@ -274,6 +274,8 @@ export default function Cerita() {
           max-w-[1440px]
           mx-auto
           px-6
+          md:px-12
+          lg:px-16
           py-10
         ">
 
@@ -432,6 +434,8 @@ export default function Cerita() {
           max-w-[1440px]
           mx-auto
           px-6
+          md:px-12
+          lg:px-16
         ">
 
           {/* ================= HERO SECTION ================= */}
