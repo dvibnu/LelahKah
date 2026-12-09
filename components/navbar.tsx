@@ -2,15 +2,25 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 
 export default function Navbar() {
   const pathname = usePathname();
+  const router = useRouter();
 
   const isHome = pathname === '/';
   const isCerita = pathname === '/cerita';
   const isKlinik = pathname === '/klinik';
   const isTempatTenang = pathname === '/tempattenang';
+
+  const handleAuthClick = () => {
+    // Jika user klik tombol dari halaman selain /login atau /register, simpan rutenya
+    if (pathname !== '/login' && pathname !== '/register') {
+      router.push(`/login?callbackUrl=${encodeURIComponent(pathname)}`);
+    } else {
+      router.push('/login');
+    }
+  };
 
   return (
     <header className="mx-auto flex w-full max-w-[1440px] items-center justify-between px-6 py-5 md:px-12 md:py-6 lg:px-16">
@@ -70,7 +80,11 @@ export default function Navbar() {
       </nav>
 
       {/* Auth Button */}
-      <button className="bg-[#231712] hover:bg-[#3A271F] text-[#EFEAE2] text-xs md:text-sm font-medium px-7 py-3 rounded-full transition-all shadow-sm cursor-pointer">
+      <button
+        type="button"
+        onClick={handleAuthClick}
+        className="bg-[#231712] hover:bg-[#3A271F] text-[#EFEAE2] text-xs md:text-sm font-medium px-7 py-3 rounded-full transition-all shadow-sm cursor-pointer"
+      >
         Daftar / Masuk
       </button>
     </header>
