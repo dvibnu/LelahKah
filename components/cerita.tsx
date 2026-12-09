@@ -300,15 +300,6 @@ export default function Cerita() {
               ← Kembali ke Catatan
             </button>
 
-            <span className="
-              text-xs
-              font-semibold
-              tracking-widest
-              text-[#B65E2B]
-            ">
-              PRIVATE NOTES
-            </span>
-
           </div>
 
           {/* JUDUL HALAMAN */}
@@ -344,7 +335,7 @@ export default function Cerita() {
               onChange={(e) =>
                 setNewTitle(e.target.value)
               }
-              placeholder="Judul catatan..."
+              placeholder="Tuliskan judul catatanmu disini..."
               className="
                 w-full
                 rounded-xl
@@ -419,19 +410,12 @@ export default function Cerita() {
               Isi Catatan
             </label>
 
-            <div className="
-              min-h-[450px]
-              rounded-xl
-              border
-              border-[#DDD3C6]
-              bg-white
-              p-5
-              md:p-6
-            ">
+            <div>
 
               <NoteEditor
                 key={editingNote?.id ?? 'new'}
                 initialContent={editingNote?.content_json}
+                backgroundClass={NOTE_COLOR_STYLES[newColor]}
                 onSave={handleSaveNote}
               />
 
