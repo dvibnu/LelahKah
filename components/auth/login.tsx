@@ -13,6 +13,9 @@ function LoginContent() {
 
   // Ambil callbackUrl & validasi agar hanya menerima path internal (diawali '/')
   const rawCallbackUrl = searchParams.get('callbackUrl');
+  const hasCustomCallback = Boolean(
+    rawCallbackUrl && rawCallbackUrl.startsWith('/') && rawCallbackUrl !== '/',
+  );
   const callbackUrl =
     rawCallbackUrl && rawCallbackUrl.startsWith('/') ? rawCallbackUrl : '/';
 
@@ -29,18 +32,39 @@ function LoginContent() {
 
     try {
       const supabase = createClient();
-      const { error } = await supabase.auth.signInWithPassword({
+      const { data, error } = await supabase.auth.signInWithPassword({
         email: email.trim(),
         password,
       });
 
       if (error) {
-        setErrorMessage(error.message);
+        if (error.message.toLowerCase().includes('invalid login credentials')) {
+          setErrorMessage('Email atau kata sandi yang kamu masukkan salah.');
+        } else if (error.message.toLowerCase().includes('email not confirmed')) {
+          setErrorMessage(
+            'Email kamu belum diverifikasi. Silakan cek kotak masuk email terlebih dahulu.',
+          );
+        } else {
+          setErrorMessage(error.message);
+        }
         return;
       }
 
-      // Redirect otomatis ke halaman terakhir yang dikunjungi
-      router.push(callbackUrl);
+      // Cek role di public.profiles: jika admin dan tidak ada callback khusus, arahkan ke /admin
+      let targetUrl = callbackUrl;
+      if (data.user && !hasCustomCallback) {
+        const { data: profile } = await supabase
+          .from('profiles')
+          .select('role')
+          .eq('id', data.user.id)
+          .single();
+
+        if (profile?.role === 'admin') {
+          targetUrl = '/admin';
+        }
+      }
+
+      router.push(targetUrl);
       router.refresh();
     } catch {
       setErrorMessage('Terjadi kesalahan saat masuk. Silakan coba lagi.');
