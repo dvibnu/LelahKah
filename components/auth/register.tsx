@@ -32,26 +32,40 @@ function RegisterContent() {
 
     try {
       const supabase = createClient();
+      const trimmedUsername = username.trim();
+
       const { data, error } = await supabase.auth.signUp({
         email: email.trim(),
         password,
         options: {
-          // 3. Arahkan link verifikasi email kembali ke halaman terakhir
-          emailRedirectTo: `${window.location.origin}${callbackUrl}`,
+          // Arahkan link verifikasi email ke /auth/confirm agar code ditukar menjadi session
+          emailRedirectTo: `${window.location.origin}/auth/confirm?next=${encodeURIComponent(callbackUrl)}`,
           data: {
-            username: username.trim(),
-            full_name: username.trim(),
+            username: trimmedUsername,
+            full_name: trimmedUsername,
           },
         },
       });
 
       if (error) {
-        setErrorMessage(error.message);
+        if (error.message.toLowerCase().includes('already registered')) {
+          setErrorMessage('Email ini sudah terdaftar. Silakan langsung masuk.');
+        } else {
+          setErrorMessage(error.message);
+        }
         return;
       }
 
-      // 2. Jika auto-confirm aktif (langsung login), redirect ke callbackUrl
-      if (data.session) {
+      // 2. Jika auto-confirm aktif (langsung login), sinkronkan profil & redirect ke callbackUrl
+      if (data.session && data.user) {
+        await supabase.from('profiles').upsert(
+          {
+            id: data.user.id,
+            role: 'user',
+          },
+          { onConflict: 'id', ignoreDuplicates: true },
+        );
+
         router.push(callbackUrl);
         router.refresh();
         return;
@@ -110,7 +124,7 @@ function RegisterContent() {
 
             {/* Judul & Subjudul */}
             <h2 className="mt-5 text-center font-serif text-2xl text-[#2A1D18] sm:text-[26px]">
-              Selamat Datang Kembali!
+              Buat Akun Baru
             </h2>
             <p className="mt-2 text-center text-xs leading-relaxed text-[#6E5D54]">
               sedang lelahkah?

@@ -11,6 +11,7 @@ import {
   ExternalLink,
   ShieldCheck,
   AlertCircle,
+  Navigation,
 } from 'lucide-react';
 import { getActiveClinics } from '@/lib/queries/klinik';
 import {
@@ -20,9 +21,68 @@ import {
 } from '@/components/klinikcard';
 import Navbar from '@/components/navbar';
 
+const MAX_NEARBY_KM = 25;
+
+function getDistanceKm(
+  lat1: number,
+  lon1: number,
+  lat2: number,
+  lon2: number
+) {
+  const R = 6371;
+  const dLat = ((lat2 - lat1) * Math.PI) / 180;
+  const dLon = ((lon2 - lon1) * Math.PI) / 180;
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos((lat1 * Math.PI) / 180) *
+      Math.cos((lat2 * Math.PI) / 180) *
+      Math.sin(dLon / 2) *
+      Math.sin(dLon / 2);
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+// Ekstrak nama Kota/Kabupaten dari alamat atau field wilayah clinic
+function extractCityOrRegency(clinic: ClinicItem): string {
+  const rawRecord = clinic as unknown as Record<string, unknown>;
+  if (typeof rawRecord.city === 'string' && rawRecord.city.trim()) {
+    return rawRecord.city.trim();
+  }
+  if (typeof rawRecord.regency === 'string' && rawRecord.regency.trim()) {
+    return rawRecord.regency.trim();
+  }
+
+  const address = clinic.address || '';
+  const match = address.match(/\b(Kota|Kabupaten|Kab\.?)\s+[A-Za-z\s]+/i);
+  if (match) {
+    return match[0]
+      .split(',')[0]
+      .replace(/^Kab\.?\s+/i, 'Kabupaten ')
+      .trim();
+  }
+
+  if (/semarang/i.test(address) || /semarang/i.test(clinic.district || '')) {
+    return 'Kota Semarang';
+  }
+  if (/magelang/i.test(address) || /magelang/i.test(clinic.district || '')) {
+    return 'Kota Magelang';
+  }
+
+  return clinic.district || 'Lainnya';
+}
+
 export default function KlinikPageContent() {
   const [clinics, setClinics] = useState<ClinicItem[]>([]);
-  const [selectedDistrict, setSelectedDistrict] = useState<string>('all');
+  const [selectedCity, setSelectedCity] = useState<string>('');
+  const [userCoords, setUserCoords] = useState<{
+    lat: number;
+    lng: number;
+  } | null>(null);
+  const [detectedRegionLabel, setDetectedRegionLabel] = useState<string | null>(
+    null
+  );
+  const [locating, setLocating] = useState<boolean>(false);
+  const [locationError, setLocationError] = useState<string | null>(null);
+
   const [onlyBpjs, setOnlyBpjs] = useState<boolean>(false);
   const [onlyEmergency, setOnlyEmergency] = useState<boolean>(false);
   const [activeClinicModal, setActiveClinicModal] = useState<ClinicItem | null>(
@@ -47,26 +107,112 @@ export default function KlinikPageContent() {
     loadClinics();
   }, []);
 
-  // Ambil daftar daerah/kecamatan unik secara dinamis dari database
-  const districts = useMemo(() => {
+  // Daftar Kota / Kabupaten unik dari data klinik
+  const cities = useMemo(() => {
     const unique = new Set<string>();
     clinics.forEach((c) => {
-      if (c.district) unique.add(c.district);
+      const city = extractCityOrRegency(c);
+      if (city) unique.add(city);
     });
     return Array.from(unique).sort();
   }, [clinics]);
 
-  // Filter klinik berdasarkan daerah, BPJS, dan Darurat
+  const handleDetectLocation = () => {
+    if (!navigator.geolocation) {
+      setLocationError('Browser kamu tidak mendukung deteksi lokasi GPS.');
+      return;
+    }
+
+    setLocating(true);
+    setLocationError(null);
+
+    navigator.geolocation.getCurrentPosition(
+      async (position) => {
+        const lat = position.coords.latitude;
+        const lng = position.coords.longitude;
+        setUserCoords({ lat, lng });
+
+        let label = 'Lokasi GPS Saat Ini';
+        try {
+          const res = await fetch(
+            `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}&accept-language=id`
+          );
+          if (res.ok) {
+            const geo = await res.json();
+            const addr = geo.address || {};
+            const region =
+              addr.city ||
+              addr.county ||
+              addr.regency ||
+              addr.town ||
+              addr.state_district;
+            if (region) {
+              label = region;
+            }
+          }
+        } catch {
+          // Gunakan label fallback jika reverse geocoding gagal
+        }
+
+        setDetectedRegionLabel(label);
+        setSelectedCity('gps_current');
+        setLocating(false);
+      },
+      () => {
+        setLocationError(
+          'Izin akses lokasi ditolak oleh browser. Silakan pilih Kota/Kabupaten secara manual pada menu pilihan.'
+        );
+        setLocating(false);
+      },
+      { enableHighAccuracy: true, timeout: 10000 }
+    );
+  };
+
+  const hasChosenLocation = selectedCity !== '';
+
   const filteredClinics = useMemo(() => {
+    if (!hasChosenLocation) return [];
+
+    // Mode GPS: hanya tampilkan klinik dalam radius 25 km dari titik user
+    if (selectedCity === 'gps_current' && userCoords) {
+      return clinics
+        .filter((c) => {
+          if (!c.lat || !c.lng) return false;
+          const dist = getDistanceKm(
+            userCoords.lat,
+            userCoords.lng,
+            c.lat,
+            c.lng
+          );
+          if (dist > MAX_NEARBY_KM) return false;
+          if (onlyBpjs && !c.clinics.bpjs_accepted) return false;
+          if (onlyEmergency && !c.clinics.emergency_available) return false;
+          return true;
+        })
+        .sort(
+          (a, b) =>
+            getDistanceKm(userCoords.lat, userCoords.lng, a.lat!, a.lng!) -
+            getDistanceKm(userCoords.lat, userCoords.lng, b.lat!, b.lng!)
+        );
+    }
+
+    // Mode Pilihan Manual per Kota / Kabupaten
     return clinics.filter((c) => {
-      if (selectedDistrict !== 'all' && c.district !== selectedDistrict) {
+      if (selectedCity !== 'all' && extractCityOrRegency(c) !== selectedCity) {
         return false;
       }
       if (onlyBpjs && !c.clinics.bpjs_accepted) return false;
       if (onlyEmergency && !c.clinics.emergency_available) return false;
       return true;
     });
-  }, [clinics, selectedDistrict, onlyBpjs, onlyEmergency]);
+  }, [
+    clinics,
+    hasChosenLocation,
+    selectedCity,
+    userCoords,
+    onlyBpjs,
+    onlyEmergency,
+  ]);
 
   const scrollToClinics = () => {
     listSectionRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -79,15 +225,12 @@ export default function KlinikPageContent() {
       <div className="max-w-6xl mx-auto px-4 py-8">
         {/* 1. HERO BANNER */}
         <div className="relative rounded-3xl overflow-hidden min-h-[360px] md:min-h-[420px] flex items-end p-8 md:p-12 shadow-md bg-[#3B2B20]">
-          {/* Background Image - ganti '/hero-klinik.jpg' sesuai nama file gambarmu di folder public/ */}
           <div
             className="absolute inset-0 bg-cover bg-center"
             style={{ backgroundImage: "url('/hero-klinik.jpg')" }}
           />
-          {/* Overlay gradasi agar teks putih kontras & mudah dibaca */}
           <div className="absolute inset-0 bg-gradient-to-r from-[#1E1610]/85 via-[#1E1610]/50 to-transparent" />
 
-          {/* Konten Kiri Hero */}
           <div className="relative z-10 max-w-lg my-auto">
             <h1 className="font-serif text-4xl md:text-5xl text-white leading-tight">
               Temukan Klinik Terdekat
@@ -107,7 +250,6 @@ export default function KlinikPageContent() {
             </button>
           </div>
 
-          {/* Tombol Darurat Interaktif (Bulat saat normal, melebar saat di-hover) */}
           <div className="relative z-10 ml-auto">
             <button
               type="button"
@@ -125,7 +267,7 @@ export default function KlinikPageContent() {
           </div>
         </div>
 
-        {/* 2. HEADER SECTION & FILTER DAERAH */}
+        {/* 2. HEADER SECTION & PILIH LOKASI */}
         <div
           ref={listSectionRef}
           className="mt-12 mb-6 flex flex-col md:flex-row md:items-end justify-between gap-4"
@@ -135,59 +277,119 @@ export default function KlinikPageContent() {
               Klinik Terdekat
             </h2>
             <p className="text-sm text-[#5C534A] mt-1">
-              Atasi lelahmu. Temukan layanan konseling dan bantuan profesional
-              terkurasi.
+              {selectedCity === 'gps_current' && detectedRegionLabel
+                ? `Menampilkan layanan klinik di sekitar ${detectedRegionLabel}`
+                : 'Pilih Kota/Kabupaten atau deteksi lokasimu saat ini untuk mencari layanan di sekitarmu.'}
             </p>
           </div>
 
-          {/* Filter Controls */}
           <div className="flex flex-wrap items-center gap-2.5">
             <button
               type="button"
-              onClick={() => setOnlyBpjs(!onlyBpjs)}
-              className={`px-3.5 py-2 rounded-xl text-xs font-medium border transition-colors cursor-pointer ${
-                onlyBpjs
+              onClick={handleDetectLocation}
+              disabled={locating}
+              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-medium border transition-colors cursor-pointer ${
+                selectedCity === 'gps_current'
                   ? 'bg-[#B64918] text-white border-[#B64918]'
-                  : 'bg-[#FAF7F2] text-[#4A4138] border-[#DED5C3] hover:border-[#B64918]'
+                  : 'bg-[#FAF7F2] text-[#2C241E] border-[#DED5C3] hover:border-[#B64918]'
               }`}
             >
-              Menerima BPJS
+              <Navigation className="w-3.5 h-3.5" />
+              {locating ? 'Mendeteksi Lokasi...' : 'Deteksi Lokasi Saya'}
             </button>
 
-            <button
-              type="button"
-              onClick={() => setOnlyEmergency(!onlyEmergency)}
-              className={`px-3.5 py-2 rounded-xl text-xs font-medium border transition-colors cursor-pointer ${
-                onlyEmergency
-                  ? 'bg-[#DC2626] text-white border-[#DC2626]'
-                  : 'bg-[#FAF7F2] text-[#4A4138] border-[#DED5C3] hover:border-[#DC2626]'
-              }`}
-            >
-              Layanan Darurat
-            </button>
-
-            {/* Dropdown Pilih Daerah */}
             <div className="relative inline-flex items-center">
               <Filter className="w-3.5 h-3.5 text-[#5C534A] absolute left-3.5 pointer-events-none" />
               <select
-                value={selectedDistrict}
-                onChange={(e) => setSelectedDistrict(e.target.value)}
-                aria-label="Pilih Daerah"
+                value={selectedCity}
+                onChange={(e) => {
+                  setSelectedCity(e.target.value);
+                  if (e.target.value !== 'gps_current') {
+                    setUserCoords(null);
+                    setDetectedRegionLabel(null);
+                  }
+                }}
+                aria-label="Pilih Kota atau Kabupaten"
                 className="pl-9 pr-8 py-2 rounded-xl text-xs font-medium bg-[#FAF7F2] text-[#2C241E] border border-[#DED5C3] focus:outline-none focus:border-[#B64918] cursor-pointer"
               >
-                <option value="all">Pilih Daerah (Semua)</option>
-                {districts.map((dist) => (
-                  <option key={dist} value={dist}>
-                    {dist}
+                <option value="">-- Pilih Kota / Kabupaten --</option>
+                {selectedCity === 'gps_current' && detectedRegionLabel && (
+                  <option value="gps_current">
+                    Lokasi Saya ({detectedRegionLabel})
+                  </option>
+                )}
+                {cities.map((city) => (
+                  <option key={city} value={city}>
+                    {city}
                   </option>
                 ))}
+                <option value="all">Semua Kota / Kabupaten</option>
               </select>
             </div>
+
+            {hasChosenLocation && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setOnlyBpjs(!onlyBpjs)}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-medium border transition-colors cursor-pointer ${
+                    onlyBpjs
+                      ? 'bg-[#B64918] text-white border-[#B64918]'
+                      : 'bg-[#FAF7F2] text-[#4A4138] border-[#DED5C3] hover:border-[#B64918]'
+                  }`}
+                >
+                  Menerima BPJS
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setOnlyEmergency(!onlyEmergency)}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-medium border transition-colors cursor-pointer ${
+                    onlyEmergency
+                      ? 'bg-[#DC2626] text-white border-[#DC2626]'
+                      : 'bg-[#FAF7F2] text-[#4A4138] border-[#DED5C3] hover:border-[#DC2626]'
+                  }`}
+                >
+                  Layanan Darurat
+                </button>
+              </>
+            )}
           </div>
         </div>
 
-        {/* 3. GRID CARD KLINIK DINAMIS */}
-        {loading ? (
+        {locationError && (
+          <p className="mb-4 rounded-xl bg-[#FCEAE6] px-4 py-2.5 text-xs text-[#9E3223]">
+            {locationError}
+          </p>
+        )}
+
+        {/* 3. STATE PILIH LOKASI / KOSONG / GRID CARD KLINIK */}
+        {!hasChosenLocation ? (
+          <div className="p-10 md:p-14 rounded-3xl bg-[#F4EFE6] border border-[#E5DEC9] text-center">
+            <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-[#E7DEC8] text-[#B64918]">
+              <MapPin className="w-6 h-6" />
+            </div>
+            <h3 className="font-serif text-2xl text-[#2C241E]">
+              Pilih Lokasimu Terlebih Dahulu
+            </h3>
+            <p className="text-sm text-[#5C534A] mt-2 max-w-md mx-auto leading-relaxed">
+              Silakan pilih Kota/Kabupaten atau deteksi lokasimu saat ini agar
+              kami dapat menampilkan layanan klinik kesehatan mental yang ada di
+              sekitarmu.
+            </p>
+            <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
+              <button
+                type="button"
+                onClick={handleDetectLocation}
+                disabled={locating}
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#B64918] hover:bg-[#9A3C12] text-white text-xs font-medium transition-colors cursor-pointer"
+              >
+                <Navigation className="w-3.5 h-3.5" />
+                {locating ? 'Mendeteksi Lokasi...' : 'Deteksi Lokasi Saya'}
+              </button>
+            </div>
+          </div>
+        ) : loading ? (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             {[1, 2, 3, 4].map((n) => (
               <div
@@ -197,20 +399,29 @@ export default function KlinikPageContent() {
             ))}
           </div>
         ) : filteredClinics.length === 0 ? (
-          <div className="p-8 rounded-2xl bg-[#F4EFE6] border border-[#E5DEC9] text-center">
-            <p className="text-sm text-[#5C534A]">
-              Tidak ada klinik yang sesuai dengan filter yang dipilih.
+          <div className="p-10 rounded-3xl bg-[#F4EFE6] border border-[#E5DEC9] text-center">
+            <p className="font-serif text-xl text-[#2C241E]">
+              {selectedCity === 'gps_current' && detectedRegionLabel
+                ? `Belum ada data klinik untuk wilayah ${detectedRegionLabel}`
+                : 'Belum ada data klinik di wilayah yang dipilih'}
+            </p>
+            <p className="text-sm text-[#5C534A] mt-2 max-w-md mx-auto">
+              Saat ini layanan klinik pada database kami belum mencakup area
+              tersebut. Kamu bisa memilih Kota/Kabupaten lain yang tersedia di
+              daftar pilihan.
             </p>
             <button
               type="button"
               onClick={() => {
-                setSelectedDistrict('all');
+                setSelectedCity('all');
+                setUserCoords(null);
+                setDetectedRegionLabel(null);
                 setOnlyBpjs(false);
                 setOnlyEmergency(false);
               }}
-              className="mt-3 text-xs font-medium text-[#B64918] underline cursor-pointer"
+              className="mt-4 inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#2C241E] text-white text-xs font-medium hover:bg-[#49372C] cursor-pointer"
             >
-              Reset Filter
+              Lihat Semua Kota / Kabupaten Tersedia
             </button>
           </div>
         ) : (
@@ -267,7 +478,6 @@ export default function KlinikPageContent() {
                 </button>
               </div>
 
-              {/* Info Alamat, Telepon & Jam Operasional */}
               <div className="mt-4 space-y-2 text-sm text-[#4A4138] bg-[#F4EFE6] p-4 rounded-2xl border border-[#E5DEC9]">
                 <p className="flex items-start gap-2">
                   <MapPin className="w-4 h-4 text-[#B64918] shrink-0 mt-0.5" />
@@ -298,7 +508,6 @@ export default function KlinikPageContent() {
                 )}
               </div>
 
-              {/* Daftar Layanan & Penjelasan dari service_catalog.description */}
               <div className="mt-6">
                 <h4 className="font-serif text-xl text-[#2C241E] mb-3">
                   Layanan Tersedia
@@ -321,9 +530,9 @@ export default function KlinikPageContent() {
                               ? 'Gratis / BPJS'
                               : offering.price_min !== null &&
                                 offering.price_max !== null
-                              ? `${formatRupiah(offering.price_min)} - ${formatRupiah(
-                                  offering.price_max
-                                )}`
+                              ? `${formatRupiah(
+                                  offering.price_min
+                                )} - ${formatRupiah(offering.price_max)}`
                               : 'Hubungi klinik'}
                           </span>
                         </div>
@@ -337,7 +546,6 @@ export default function KlinikPageContent() {
                 </div>
               </div>
 
-              {/* Tombol Aksi Bawah */}
               <div className="mt-6 flex flex-wrap gap-3 justify-end">
                 {activeClinicModal.lat && activeClinicModal.lng && (
                   <a
@@ -352,7 +560,10 @@ export default function KlinikPageContent() {
                 )}
                 {activeClinicModal.phone && (
                   <a
-                    href={`tel:${activeClinicModal.phone.replace(/[^0-9+]/g, '')}`}
+                    href={`tel:${activeClinicModal.phone.replace(
+                      /[^0-9+]/g,
+                      ''
+                    )}`}
                     className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#B64918] hover:bg-[#9A3C12] text-white text-xs font-medium"
                   >
                     <PhoneCall className="w-3.5 h-3.5" />
