@@ -19,6 +19,18 @@ function LoginContent() {
   const callbackUrl =
     rawCallbackUrl && rawCallbackUrl.startsWith('/') ? rawCallbackUrl : '/';
 
+  const reason = searchParams.get('reason');
+  const isFromCerita = callbackUrl.startsWith('/cerita');
+
+  const loginNotice =
+    reason === 'sesi-berakhir'
+      ? 'Sesi kamu sudah berakhir. Masuk kembali untuk melanjutkan dan menyimpan catatanmu.'
+      : reason === 'catatan'
+        ? 'Masuk dulu untuk menyimpan catatanmu. Draf catatanmu sudah kami simpan sementara.'
+        : isFromCerita
+          ? 'Masuk dulu untuk menulis catatan. Setelah masuk, kamu akan diarahkan kembali ke halaman catatan.'
+          : null;
+
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -120,6 +132,15 @@ function LoginContent() {
               <br />
               tuliskan ceritamu, hilangkan lelahmu
             </p>
+
+            {loginNotice && (
+              <p
+                role="status"
+                className="mt-6 rounded-lg border border-[#F2C79B] bg-[#FFF2E4] px-3 py-2 text-xs leading-relaxed text-[#8A4A1E]"
+              >
+                {loginNotice}
+              </p>
+            )}
 
             {/* Form */}
             <form onSubmit={handleSubmit} className="mt-10 space-y-6">

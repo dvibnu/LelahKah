@@ -145,7 +145,7 @@ export default function Navbar() {
           href="/tempattenang"
           className={`transition-colors ${
             isTempatTenang
-              ? 'text-[#B65E2B] font-semibold'
+              ? 'text-[#B65E2B] font-semibold border-b-2 border-[#B65E2B] pb-1'
               : 'hover:text-[#2A1D18]'
           }`}
           aria-current={isTempatTenang ? 'page' : undefined}
