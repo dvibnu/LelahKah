@@ -3,8 +3,14 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { MessageSquareQuote, MapPin, X } from 'lucide-react';
-import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import type { JSONContent } from '@tiptap/core';
 import Navbar from './navbar';
+import LoginWarningModal, {
+  type LoginWarningVariant,
+} from './notes/login-warning-modal';
+import { createClient } from '@/lib/supabase/client';
+import { getNoteSaveErrorMessage } from '@/lib/supabase/errors';
 
 interface Clinic {
   id: number;
@@ -82,33 +88,185 @@ const CARD_COLORS: { value: CardColor; label: string; color: string }[] = [
   { value: 'wine', label: 'Wine', color: '#84332F' },
 ];
 
+const HOME_DRAFT_KEY = 'lelahkah_home_note_draft';
+
+// Form Home memakai textarea, sedangkan kolom content_json menyimpan format
+// Tiptap. Ubah teks polos menjadi dokumen Tiptap sederhana.
+function plainTextToTiptap(text: string): JSONContent {
+  return {
+    type: 'doc',
+    content: text.split('\n').map((line) =>
+      line
+        ? {
+            type: 'paragraph',
+            content: [{ type: 'text', text: line }],
+          }
+        : { type: 'paragraph' },
+    ),
+  };
+}
+
 export default function Home() {
+  const router = useRouter();
   const containerRef = useRef<HTMLDivElement>(null);
   const trackRef = useRef<HTMLDivElement>(null);
   const cardRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const wasLoggedInRef = useRef(false);
+
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [newTitle, setNewTitle] = useState('');
   const [newContent, setNewContent] = useState('');
   const [newColor, setNewColor] = useState<CardColor>('orange');
 
-  const handleAddNote = (e: React.FormEvent) => {
+  const [userId, setUserId] = useState<string | null>(null);
+  const [loginWarning, setLoginWarning] =
+    useState<LoginWarningVariant | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+
+  // Pantau status login & pulihkan draf setelah user berhasil login kembali.
+  useEffect(() => {
+    const supabase = createClient();
+
+    const restoreDraft = (uid: string) => {
+      const rawDraft = localStorage.getItem(HOME_DRAFT_KEY);
+      if (!rawDraft) return;
+
+      try {
+        const draft = JSON.parse(rawDraft);
+        const isValid =
+          draft?.savedAt &&
+          Date.now() - draft.savedAt < 24 * 60 * 60 * 1000;
+        const belongsToUser =
+          !draft?.ownerId || draft.ownerId === uid;
+
+        if (isValid && belongsToUser) {
+          const draftColor: CardColor = CARD_COLORS.some(
+            (color) => color.value === draft.cardColor,
+          )
+            ? (draft.cardColor as CardColor)
+            : 'orange';
+
+          setNewTitle(draft.title ?? '');
+          setNewContent(draft.content ?? '');
+          setNewColor(draftColor);
+          setSaveError(null);
+          setIsModalOpen(true);
+        }
+
+        localStorage.removeItem(HOME_DRAFT_KEY);
+      } catch {
+        localStorage.removeItem(HOME_DRAFT_KEY);
+      }
+    };
+
+    const loadUser = async () => {
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+
+      if (user) {
+        wasLoggedInRef.current = true;
+        setUserId(user.id);
+        restoreDraft(user.id);
+      } else {
+        setUserId(null);
+      }
+    };
+
+    loadUser();
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (session?.user) {
+        wasLoggedInRef.current = true;
+        setUserId(session.user.id);
+        restoreDraft(session.user.id);
+      } else {
+        setUserId(null);
+      }
+    });
+
+    return () => subscription.unsubscribe();
+  }, []);
+
+  const handleSaveNote = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newContent.trim()) return;
 
-    const draft = {
-      title: newTitle.trim() || 'Catatan Tanpa Judul',
-      content: newContent.trim(),
-      card_color: newColor,
-    };
+    setIsSaving(true);
+    setSaveError(null);
 
-    // TODO: kirim `draft` ke backend / simpan ke state bersama di sini
-    console.log(draft);
+    try {
+      const supabase = createClient();
 
-    setNewTitle('');
-    setNewContent('');
-    setNewColor('orange');
-    setIsModalOpen(false);
-  };  
+      // Cek sesi terbaru ke server, bukan hanya state userId.
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+
+      if (!user) {
+        // Simpan draf agar tulisan tidak hilang saat diarahkan ke login.
+        localStorage.setItem(
+          HOME_DRAFT_KEY,
+          JSON.stringify({
+            title: newTitle,
+            content: newContent,
+            cardColor: newColor,
+            ownerId: userId,
+            savedAt: Date.now(),
+          }),
+        );
+
+        setLoginWarning(
+          wasLoggedInRef.current ? 'session-expired' : 'guest',
+        );
+        return;
+      }
+
+      const now = new Date().toISOString();
+      const finalTitle = newTitle.trim() || 'Catatan Tanpa Judul';
+
+      const { error } = await supabase.from('private_notes').insert([
+        {
+          id: crypto.randomUUID(),
+          user_id: user.id,
+          title: finalTitle,
+          content_json: plainTextToTiptap(newContent.trim()),
+          plain_text: newContent.trim(),
+          card_color: newColor,
+          created_at: now,
+          updated_at: now,
+        },
+      ]);
+
+      if (error) {
+        console.error('Gagal menyimpan catatan:', error);
+        setSaveError(getNoteSaveErrorMessage(error));
+        return;
+      }
+
+      localStorage.removeItem(HOME_DRAFT_KEY);
+      setNewTitle('');
+      setNewContent('');
+      setNewColor('orange');
+      setIsModalOpen(false);
+
+      // Catatan tersimpan di tabel yang sama dengan halaman /cerita.
+      router.push('/cerita');
+      router.refresh();
+    } catch (error) {
+      console.error('Gagal menyimpan catatan:', error);
+      setSaveError(
+        error instanceof Error
+          ? error.message
+          : 'Terjadi kesalahan. Silakan coba lagi.',
+      );
+    } finally {
+      setIsSaving(false);
+    }
+  };
 
   useEffect(() => {
     let animationFrameId: number;
@@ -205,7 +363,10 @@ export default function Home() {
             </p>
 
             <button
-              onClick={() => setIsModalOpen(true)}
+              onClick={() => {
+                setSaveError(null);
+                setIsModalOpen(true);
+              }}
               className="mt-6 inline-flex items-center gap-2.5 bg-[#231712]/90 hover:bg-[#231712] text-[#EFEAE2] text-xs md:text-sm font-medium px-6 py-3 rounded-xl border border-white/15 backdrop-blur-sm transition-all cursor-pointer"
             >
               <MessageSquareQuote className="w-4 h-4 text-[#E88D4F]" />
@@ -387,7 +548,7 @@ export default function Home() {
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4"
+            className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4 md:p-6"
             onClick={() => setIsModalOpen(false)}
           >
             <motion.div
@@ -395,7 +556,7 @@ export default function Home() {
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95, y: 12 }}
               onClick={(e) => e.stopPropagation()}
-              className="bg-[#FAF7F2] w-full max-w-xl rounded-2xl p-6 md:p-8 shadow-2xl border border-[#DDD3C6]"
+              className="bg-[#FAF7F2] w-full max-w-xl max-h-[85vh] overflow-y-auto rounded-2xl p-5 md:p-6 shadow-2xl border border-[#DDD3C6]"
             >
               {/* Header */}
               <div className="flex items-start justify-between mb-5">
@@ -418,7 +579,7 @@ export default function Home() {
               </div>
 
               {/* Form */}
-              <form onSubmit={handleAddNote} className="space-y-4">
+              <form onSubmit={handleSaveNote} className="space-y-4">
                 {/* Pilihan Warna */}
                 <div>
                   <label className="block text-xs font-medium text-[#5C4D46] mb-2">
@@ -473,6 +634,15 @@ export default function Home() {
                   />
                 </div>
 
+                {saveError && (
+                  <p
+                    role="alert"
+                    className="rounded-lg bg-[#FCEAE6] px-3 py-2 text-xs text-[#9E3223]"
+                  >
+                    {saveError}
+                  </p>
+                )}
+
                 {/* Tombol Aksi */}
                 <div className="flex items-center justify-end gap-3 pt-2">
                   <button
@@ -484,16 +654,35 @@ export default function Home() {
                   </button>
                   <button
                     type="submit"
-                    className="px-6 py-2.5 rounded-full text-xs md:text-sm font-medium bg-[#281B15] hover:bg-[#493027] text-white transition-all cursor-pointer"
+                    disabled={isSaving}
+                    className="px-6 py-2.5 rounded-full text-xs md:text-sm font-medium bg-[#281B15] hover:bg-[#493027] text-white transition-all cursor-pointer disabled:cursor-not-allowed disabled:opacity-60"
                   >
-                    Simpan Catatan
+                    {isSaving ? 'Menyimpan...' : 'Simpan Catatan'}
                   </button>
                 </div>
               </form>
             </motion.div>
           </motion.div>
         )}
-      </AnimatePresence>      
+      </AnimatePresence>
+
+      <LoginWarningModal
+        open={loginWarning !== null}
+        variant={loginWarning ?? 'guest'}
+        onClose={() => setLoginWarning(null)}
+        onLogin={() =>
+          router.push(
+            `/login?callbackUrl=${encodeURIComponent('/?draft=1')}&reason=${
+              loginWarning === 'session-expired' ? 'sesi-berakhir' : 'catatan'
+            }`,
+          )
+        }
+        onRegister={() =>
+          router.push(
+            `/register?callbackUrl=${encodeURIComponent('/?draft=1')}&reason=catatan`,
+          )
+        }
+      />
     </div>
   );
 }

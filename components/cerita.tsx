@@ -6,8 +6,12 @@ import { Plus, Search, Trash2 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import Navbar from './navbar';
 import NoteEditor from './notes/note-editor';
+import LoginWarningModal, {
+  type LoginWarningVariant,
+} from './notes/login-warning-modal';
 import type { JSONContent } from '@tiptap/core';
 import { createClient } from '@/lib/supabase/client';
+import { getNoteSaveErrorMessage } from '@/lib/supabase/errors';
 
 type CardColor = 'orange' | 'sage' | 'wine';
 
@@ -38,6 +42,8 @@ const CARD_COLORS: {
   { value: 'wine', label: 'Wine', color: '#84332F' },
 ];
 
+const DRAFT_KEY = 'lelahkah_note_draft';
+
 export default function Cerita() {
   const router = useRouter();
 
@@ -54,6 +60,11 @@ export default function Cerita() {
   const [editingNote, setEditingNote] = useState<Note | null>(null);
   const [newColor, setNewColor] = useState<CardColor>('orange');
 
+  const [loginWarning, setLoginWarning] =
+    useState<LoginWarningVariant | null>(null);
+  const [draftContent, setDraftContent] = useState<JSONContent | undefined>();
+  const [saveError, setSaveError] = useState<string | null>(null);
+
   // Ambil data user login & catatan miliknya sendiri
   useEffect(() => {
     const supabase = createClient();
@@ -64,8 +75,11 @@ export default function Cerita() {
           data: { user },
         } = await supabase.auth.getUser();
 
+        // Tamu tetap boleh melihat halaman; peringatan login muncul saat
+        // mereka mencoba membuat catatan.
         if (!user) {
-          router.push('/login?callbackUrl=%2Fcerita');
+          setUserId(null);
+          setNotes([]);
           return;
         }
 
@@ -78,18 +92,61 @@ export default function Cerita() {
         setUserName(displayName);
 
         // Coba ambil catatan milik user ini dari tabel 'notes' di Supabase
+        let loadedNotes: Note[] = [];
         const { data: dbNotes, error } = await supabase
-          .from('notes')
+          .from('private_notes')
           .select('*')
           .eq('user_id', user.id)
           .order('created_at', { ascending: false });
 
         if (!error && dbNotes) {
-          setNotes(dbNotes as Note[]);
+          loadedNotes = dbNotes as Note[];
         } else {
+          if (error) console.error('Gagal memuat catatan dari Supabase:', error);
+
           // Fallback ke penyimpanan lokal per user_id (kosong jika user baru)
           const saved = localStorage.getItem(`lelahkah_notes_${user.id}`);
-          setNotes(saved ? (JSON.parse(saved) as Note[]) : []);
+          loadedNotes = saved ? (JSON.parse(saved) as Note[]) : [];
+        }
+
+        setNotes(loadedNotes);
+
+        // Pulihkan draf yang sempat disimpan saat sesi habis.
+        const rawDraft = localStorage.getItem(DRAFT_KEY);
+
+        if (rawDraft) {
+          try {
+            const draft = JSON.parse(rawDraft);
+            const isValid =
+              draft?.savedAt &&
+              Date.now() - draft.savedAt < 24 * 60 * 60 * 1000;
+            const belongsToUser =
+              !draft?.ownerId || draft.ownerId === user.id;
+
+            if (isValid && belongsToUser) {
+              const draftColor: CardColor = CARD_COLORS.some(
+                (color) => color.value === draft.cardColor,
+              )
+                ? (draft.cardColor as CardColor)
+                : 'orange';
+
+              setNewTitle(draft.title ?? '');
+              setNewColor(draftColor);
+              setDraftContent(draft.contentJson);
+
+              const targetNote = draft.editingId
+                ? loadedNotes.find((note) => note.id === draft.editingId) ??
+                  null
+                : null;
+
+              setEditingNote(targetNote);
+              setIsEditorOpen(true);
+            }
+
+            localStorage.removeItem(DRAFT_KEY);
+          } catch {
+            localStorage.removeItem(DRAFT_KEY);
+          }
         }
       } catch {
         setNotes([]);
@@ -106,6 +163,15 @@ export default function Cerita() {
   };
 
   const openNewNote = () => {
+    if (isLoadingNotes) return;
+
+    if (!userId) {
+      setLoginWarning('guest');
+      return;
+    }
+
+    setSaveError(null);
+    setDraftContent(undefined);
     setEditingNote(null);
     setNewTitle('');
     setNewColor('orange');
@@ -113,6 +179,8 @@ export default function Cerita() {
   };
 
   const openEditNote = (note: Note) => {
+    setSaveError(null);
+    setDraftContent(undefined);
     setEditingNote(note);
     setNewTitle(note.title);
     setNewColor(note.card_color);
@@ -120,6 +188,8 @@ export default function Cerita() {
   };
 
   const closeEditor = () => {
+    setSaveError(null);
+    setDraftContent(undefined);
     setIsEditorOpen(false);
     setEditingNote(null);
   };
@@ -134,30 +204,44 @@ export default function Cerita() {
     contentJson: JSONContent,
     plainText: string
   ) => {
-    if (!plainText.trim() || !userId) return;
+    if (!plainText.trim()) return;
 
+    setSaveError(null);
     const supabase = createClient();
+
+    // Cek sesi ke server, bukan hanya mengandalkan state userId.
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+
+    if (!user) {
+      // Simpan draf agar tulisan tidak hilang saat redirect ke login.
+      localStorage.setItem(
+        DRAFT_KEY,
+        JSON.stringify({
+          title: newTitle,
+          contentJson,
+          plainText,
+          cardColor: newColor,
+          editingId: editingNote?.id ?? null,
+          ownerId: userId,
+          savedAt: Date.now(),
+        }),
+      );
+
+      setLoginWarning(userId ? 'session-expired' : 'guest');
+      return;
+    }
+
+    const uid = user.id;
+    if (userId !== uid) setUserId(uid);
+
     const now = new Date().toISOString();
     const finalTitle = newTitle.trim() || 'Catatan Tanpa Judul';
 
     if (editingNote) {
-      const updatedItem: Note = {
-        ...editingNote,
-        title: finalTitle,
-        content_json: contentJson,
-        plain_text: plainText,
-        card_color: newColor,
-        updated_at: now,
-      };
-
-      const nextNotes = notes.map((note) =>
-        note.id === editingNote.id ? updatedItem : note
-      );
-      setNotes(nextNotes);
-      syncLocalBackup(userId, nextNotes);
-
-      await supabase
-        .from('notes')
+      const { error } = await supabase
+        .from('private_notes')
         .update({
           title: finalTitle,
           content_json: contentJson,
@@ -166,11 +250,33 @@ export default function Cerita() {
           updated_at: now,
         })
         .eq('id', editingNote.id)
-        .eq('user_id', userId);
+        .eq('user_id', uid);
+
+      if (error) {
+        console.error('Gagal memperbarui catatan:', error);
+        setSaveError(getNoteSaveErrorMessage(error));
+        return;
+      }
+
+      const nextNotes = notes.map((note) =>
+        note.id === editingNote.id
+          ? {
+              ...note,
+              title: finalTitle,
+              content_json: contentJson,
+              plain_text: plainText,
+              card_color: newColor,
+              updated_at: now,
+            }
+          : note
+      );
+
+      setNotes(nextNotes);
+      syncLocalBackup(uid, nextNotes);
     } else {
       const created: Note = {
         id: crypto.randomUUID(),
-        user_id: userId,
+        user_id: uid,
         title: finalTitle,
         content_json: contentJson,
         plain_text: plainText,
@@ -179,13 +285,21 @@ export default function Cerita() {
         updated_at: now,
       };
 
+      const { error } = await supabase.from('private_notes').insert([created]);
+
+      if (error) {
+        console.error('Gagal menyimpan catatan:', error);
+        setSaveError(getNoteSaveErrorMessage(error));
+        return;
+      }
+
       const nextNotes = [created, ...notes];
       setNotes(nextNotes);
-      syncLocalBackup(userId, nextNotes);
-
-      await supabase.from('notes').insert([created]);
+      syncLocalBackup(uid, nextNotes);
     }
 
+    localStorage.removeItem(DRAFT_KEY);
+    setDraftContent(undefined);
     setIsEditorOpen(false);
     setEditingNote(null);
   };
@@ -203,7 +317,7 @@ export default function Cerita() {
     syncLocalBackup(userId, nextNotes);
 
     await supabase
-      .from('notes')
+      .from('private_notes')
       .delete()
       .eq('id', id)
       .eq('user_id', userId);
@@ -212,6 +326,24 @@ export default function Cerita() {
   return (
     <div className="min-h-screen bg-[#F4EBDD] text-[#2A1D18] font-sans pb-12">
       <Navbar />
+
+      <LoginWarningModal
+        open={loginWarning !== null}
+        variant={loginWarning ?? 'guest'}
+        onClose={() => setLoginWarning(null)}
+        onLogin={() =>
+          router.push(
+            `/login?callbackUrl=${encodeURIComponent('/cerita')}&reason=${
+              loginWarning === 'session-expired' ? 'sesi-berakhir' : 'catatan'
+            }`,
+          )
+        }
+        onRegister={() =>
+          router.push(
+            `/register?callbackUrl=${encodeURIComponent('/cerita')}&reason=catatan`,
+          )
+        }
+      />
 
       {isEditorOpen ? (
         <main className="w-full max-w-[1440px] mx-auto px-6 md:px-12 lg:px-16 py-10">
@@ -271,11 +403,17 @@ export default function Cerita() {
               Isi Catatan
             </label>
             <NoteEditor
-              key={editingNote?.id ?? 'new'}
-              initialContent={editingNote?.content_json}
+              key={editingNote?.id ?? (draftContent ? 'draft' : 'new')}
+              initialContent={draftContent ?? editingNote?.content_json}
               backgroundClass={NOTE_COLOR_STYLES[newColor]}
               onSave={handleSaveNote}
             />
+
+            {saveError && (
+              <p role="alert" className="mt-3 text-sm text-[#9E3223]">
+                {saveError}
+              </p>
+            )}
           </div>
         </main>
       ) : (
