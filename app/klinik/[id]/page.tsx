@@ -47,7 +47,7 @@ function getDistanceKm(
 function ClinicDetailSkeleton() {
   return (
     <main className="max-w-6xl mx-auto px-6 md:px-12 py-10 space-y-6">
-      <div className="h-8 w-48 rounded-lg bg-[#E5DEC9] animate-pulse" />
+      <div className="h-11 w-11 rounded-full bg-[#E5DEC9] animate-pulse" />
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
         <div className="lg:col-span-8 space-y-6">
           <div className="h-80 rounded-2xl bg-[#E5DEC9] animate-pulse" />
@@ -201,20 +201,20 @@ function ClinicDetailContent() {
 
   return (
     <main className="max-w-6xl mx-auto px-6 md:px-12 pt-8 md:pt-10">
-      {/* Tombol Kembali */}
+      {/* Tombol Kembali (Ikon panah dengan lingkaran hover & klik) */}
       <button
         type="button"
         onClick={() => router.push('/klinik')}
         aria-label="Kembali ke daftar klinik"
-        className="inline-flex items-center gap-2 text-sm text-[#5C534A] hover:text-[#B64918] transition-colors mb-5 cursor-pointer"
+        title="Kembali"
+        className="w-11 h-11 rounded-full inline-flex items-center justify-center text-[#2C241E] hover:bg-[#E7DEC8]/80 hover:text-[#B64918] active:bg-[#DED1B6] active:scale-95 transition-all duration-200 mb-10 cursor-pointer"
       >
         <ArrowLeft className="w-5 h-5" />
-        <span>Kembali ke Daftar Klinik</span>
       </button>
 
       {/* Judul Klinik & Badge */}
       <div className="mb-6">
-        <div className="flex flex-wrap items-center gap-2 mb-2">
+        <div className="flex flex-wrap items-center gap-2 mb-3">
           <span className="text-xs font-medium px-3 py-1 rounded-full bg-[#E7DEC8] text-[#6B4E35]">
             {details.facility_type}
           </span>
