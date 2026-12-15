@@ -135,22 +135,29 @@ export async function POST(request: Request) {
     }
 
     // 7. Periksa API Key
-    const apiKey = process.env.GROQ_API_KEY;
+    const apiKey = process.env.GROQ_API_KEY?.trim();
+    const model = process.env.GROQ_MODEL?.trim();
+
+    console.log("[AI CONFIG CHECK]", {
+    apiKeyAvailable: !!apiKey,
+    modelAvailable: !!model,
+    modelName: model || "Menggunakan default model",
+    });
 
     if (!apiKey) {
-      console.error("GROQ_API_KEY belum dikonfigurasi.");
+    console.error("[AI ERROR] GROQ_API_KEY tidak ditemukan");
 
-      return NextResponse.json(
+    return NextResponse.json(
         { error: "Konfigurasi AI belum tersedia." },
         { status: 500 }
-      );
+    );
     }
 
     const groq = new Groq({ apiKey });
 
     // 8. Kirim catatan + konteks risiko ke Groq
     const completion = await groq.chat.completions.create({
-      model: process.env.GROQ_MODEL || "openai/gpt-oss-20b",
+      model: model || "openai/gpt-oss-20b",
 
       messages: [
         {

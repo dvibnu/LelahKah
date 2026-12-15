@@ -2,7 +2,8 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Plus, Search, ShieldAlert, Trash2 } from 'lucide-react';
+import { Plus, Search, ShieldAlert, Trash2, X, Lock } from 'lucide-react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import Navbar from './navbar';
 import NoteEditor from './notes/note-editor';
@@ -99,6 +100,18 @@ export default function Cerita() {
   const [editorInsightError, setEditorInsightError] = useState<string | null>(
     null
   );
+  const [showAuthModal, setShowAuthModal] = useState(false);
+
+  useEffect(() => {
+    if (!showAuthModal) return;
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setShowAuthModal(false);
+    };
+
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [showAuthModal]);
 
   const readGuestNotes = (): Note[] => {
     try {
@@ -452,6 +465,12 @@ export default function Cerita() {
 
   // Minta insight AI untuk catatan yang sedang diedit
   const handleGenerateInsight = async () => {
+    if (!userId) {
+      setEditorInsightError(null);
+      setShowAuthModal(true);
+      return;
+    }
+
     const draft = draftRef.current;
 
     if (!draft || !draft.text.trim()) {
@@ -893,6 +912,77 @@ export default function Cerita() {
             : HIGH_RISK_MODAL_MESSAGE
         }
       />
+
+      {/* Popup ajakan login saat user belum login mengklik Analisis dengan AI */}
+      {showAuthModal && (
+        <div
+          onClick={() => setShowAuthModal(false)}
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm"
+          role="presentation"
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="auth-prompt-title"
+            aria-describedby="auth-prompt-description"
+            onClick={(event) => event.stopPropagation()}
+            className="relative w-full max-w-md rounded-3xl border border-[#E5DEC9] bg-[#FAF7F2] px-7 py-9 shadow-2xl"
+          >
+            {/* Tombol Close */}
+            <button
+              type="button"
+              onClick={() => setShowAuthModal(false)}
+              aria-label="Tutup popup login"
+              className="absolute right-5 top-5 rounded-full p-1.5 text-[#5C4D46] transition-colors hover:bg-black/5 cursor-pointer"
+            >
+              <X className="h-4 w-4" />
+            </button>
+
+            {/* Konten Modal */}
+            <div className="flex flex-col items-center text-center">
+
+              {/* Ikon Lock */}
+              <div className="mb-5 flex h-16 w-16 items-center justify-center rounded-full bg-[#F2E4D8]">
+                <Lock className="h-7 w-7 text-[#B64918]" strokeWidth={1.8} />
+              </div>
+
+              {/* Judul */}
+              <h3
+                id="auth-prompt-title"
+                className="font-serif text-2xl text-[#2A1D18]"
+              >
+                Masuk Terlebih Dahulu
+              </h3>
+
+              {/* Deskripsi */}
+              <p
+                id="auth-prompt-description"
+                className="mt-3 max-w-sm text-sm leading-relaxed text-[#5C4D46]"
+              >
+                Untuk menggunakan fitur Analisis dengan AI, silakan login terlebih
+                dahulu atau daftar jika belum memiliki akun.
+              </p>
+
+              {/* Tombol */}
+              <div className="mt-7 flex w-full flex-col gap-3 sm:flex-row">
+                <Link
+                  href="/register"
+                  className="inline-flex flex-1 items-center justify-center rounded-full border-[2px] border-[#BC5224] bg-white px-5 py-3 text-sm font-medium text-[#BC5224] transition-colors hover:bg-[#EAE2D6]"
+                >
+                  Daftar
+                </Link>
+
+                <Link
+                  href="/login"
+                  className="inline-flex flex-1 items-center justify-center rounded-full bg-[#BC5224] px-5 py-3 text-sm font-medium text-white transition-colors hover:bg-[#A3451C]"
+                >
+                  Login
+                </Link>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
