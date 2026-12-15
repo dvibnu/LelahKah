@@ -3,7 +3,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
-import { Filter, Heart, MapPin, Navigation } from 'lucide-react';
+import { Filter, Heart, MapPin, Navigation, Search, X } from 'lucide-react';
 import { getActiveQuietPlaces } from '@/lib/queries/tempattenang';
 import { QuietPlaceCard, QuietPlaceItem } from '@/components/tempattenangcard';
 
@@ -97,6 +97,7 @@ export default function TempatTenangContent() {
   const [locating, setLocating] = useState<boolean>(false);
   const [locationError, setLocationError] = useState<string | null>(null);
 
+  const [searchQuery, setSearchQuery] = useState<string>('');
   const [favoriteIds, setFavoriteIds] = useState<string[]>([]);
   const [showFavoritesOnly, setShowFavoritesOnly] = useState<boolean>(false);
   const [loading, setLoading] = useState(true);
@@ -334,13 +335,37 @@ export default function TempatTenangContent() {
     );
   };
 
-  const hasActiveView = showFavoritesOnly || selectedCity !== '';
+  const trimmedQuery = searchQuery.trim().toLowerCase();
+  const hasActiveSearch = trimmedQuery.length > 0;
+  const hasActiveView =
+    showFavoritesOnly || selectedCity !== '' || hasActiveSearch;
+
+  const matchesSearchQuery = (p: QuietPlaceItem) => {
+    if (!trimmedQuery) return true;
+
+    const searchableText = [
+      p.name,
+      p.address,
+      p.district,
+      extractCityOrRegency(p),
+      p.quiet_places?.place_category,
+      p.quiet_places?.noise_level,
+      p.quiet_places?.ambiance,
+    ]
+      .filter(Boolean)
+      .join(' ')
+      .toLowerCase();
+
+    return searchableText.includes(trimmedQuery);
+  };
 
   const filteredPlaces = useMemo(() => {
     if (!hasActiveView) return [];
 
     if (showFavoritesOnly) {
-      return places.filter((p) => favoriteIds.includes(p.id));
+      return places.filter(
+        (p) => favoriteIds.includes(p.id) && matchesSearchQuery(p)
+      );
     }
 
     if (selectedCity === 'gps_current' && userCoords) {
@@ -353,7 +378,8 @@ export default function TempatTenangContent() {
             p.lat,
             p.lng
           );
-          return dist <= MAX_NEARBY_KM;
+          if (dist > MAX_NEARBY_KM) return false;
+          return matchesSearchQuery(p);
         })
         .sort(
           (a, b) =>
@@ -363,10 +389,14 @@ export default function TempatTenangContent() {
     }
 
     return places.filter((p) => {
-      if (selectedCity !== 'all' && extractCityOrRegency(p) !== selectedCity) {
+      if (
+        selectedCity &&
+        selectedCity !== 'all' &&
+        extractCityOrRegency(p) !== selectedCity
+      ) {
         return false;
       }
-      return true;
+      return matchesSearchQuery(p);
     });
   }, [
     places,
@@ -375,6 +405,7 @@ export default function TempatTenangContent() {
     favoriteIds,
     selectedCity,
     userCoords,
+    trimmedQuery,
   ]);
 
   const handleOpenPlaceDetail = (place: QuietPlaceItem) => {
@@ -389,8 +420,8 @@ export default function TempatTenangContent() {
 
   return (
     <section className="mx-auto w-full max-w-[1440px] px-6 md:px-12 lg:px-16 py-5">
-      {/* Bagian Peta Interaktif & Filter Lokasi */}
-      <div className="mb-10">
+      {/* Bagian Peta Interaktif & Bar Kontrol Pencarian / Lokasi */}
+      <div className="mb-8">
         <QuietPlacesMap
           places={filteredPlaces}
           userCoords={userCoords}
@@ -398,7 +429,7 @@ export default function TempatTenangContent() {
           onRequestLocate={handleLocateUserPinOnly}
         />
 
-        <div className="mt-8 flex flex-col md:flex-row md:items-end justify-between gap-4">
+        <div className="mt-8 flex flex-col lg:flex-row lg:items-end justify-between gap-4">
           <div>
             <h1 className="font-serif text-4xl text-[#2C241E]">
               Peta <span className="text-[#B64918]">Tempat Tenang</span>
@@ -406,6 +437,8 @@ export default function TempatTenangContent() {
             <p className="text-sm text-[#5C534A] mt-1">
               {showFavoritesOnly
                 ? `Menampilkan ${filteredPlaces.length} tempat tenang yang kamu simpan ke favorit.`
+                : hasActiveSearch
+                ? `Menampilkan ${filteredPlaces.length} hasil pencarian untuk "${searchQuery.trim()}"`
                 : selectedCity === 'gps_current' && detectedRegionLabel
                 ? `Menampilkan rekomendasi tempat tenang di sekitar ${detectedRegionLabel}`
                 : selectedCity && selectedCity !== 'all'
@@ -417,6 +450,29 @@ export default function TempatTenangContent() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
+            {/* Kotak Pencarian (Search) */}
+            <div className="relative flex items-center w-full sm:w-64 md:w-72 rounded-xl bg-[#FAF7F2] border border-[#DED5C3] focus-within:border-[#B64918] px-3.5 py-2 transition-colors">
+              <Search className="w-3.5 h-3.5 text-[#5C534A] shrink-0 mr-2" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Cari tempat, kategori, atau kota..."
+                aria-label="Cari tempat tenang"
+                className="w-full bg-transparent text-xs font-medium text-[#2C241E] placeholder:text-[#8A7E72] focus:outline-none"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  aria-label="Hapus pencarian"
+                  className="ml-1 p-0.5 rounded-full text-[#7A6F64] hover:text-[#2C241E] cursor-pointer shrink-0"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+
             {/* Tombol Menu Favorit */}
             <button
               type="button"
@@ -484,11 +540,7 @@ export default function TempatTenangContent() {
         )}
       </div>
 
-      {/* Bagian Rekomendasi Card Tempat Tenang */}
-      <h2 className="font-serif text-3xl text-[#2C241E] mb-6">
-        {showFavoritesOnly ? 'Tempat Tenang Favoritmu' : 'Rekomendasi'}
-      </h2>
-
+      {/* Langsung Daftar Card Tempat Tenang (tanpa heading "Rekomendasi") */}
       {!hasActiveView ? (
         <div className="p-10 md:p-14 rounded-3xl bg-[#F4EFE6] border border-[#E5DEC9] text-center">
           <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-[#E7DEC8] text-[#B64918]">
@@ -498,8 +550,8 @@ export default function TempatTenangContent() {
             Pilih Lokasimu Terlebih Dahulu
           </h3>
           <p className="text-sm text-[#5C534A] mt-2 max-w-md mx-auto leading-relaxed">
-            Silakan pilih Kota/Kabupaten atau deteksi lokasimu saat ini agar
-            kami dapat merekomendasikan tempat tenang yang ada di sekitarmu.
+            Silakan pilih Kota/Kabupaten, cari tempat secara langsung, atau
+            deteksi lokasimu saat ini untuk melihat ruang tenang di sekitarmu.
           </p>
           <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
             <button
@@ -527,6 +579,8 @@ export default function TempatTenangContent() {
           <p className="font-serif text-xl text-[#2C241E]">
             {showFavoritesOnly
               ? 'Belum ada tempat tenang yang disimpan ke favorit'
+              : hasActiveSearch
+              ? `Tempat tenang dengan kata kunci "${searchQuery.trim()}" tidak ditemukan`
               : selectedCity === 'gps_current' && detectedRegionLabel
               ? `Belum ada data tempat tenang untuk wilayah ${detectedRegionLabel}`
               : 'Belum ada data tempat tenang di wilayah yang dipilih'}
@@ -534,12 +588,15 @@ export default function TempatTenangContent() {
           <p className="text-sm text-[#5C534A] mt-2 max-w-md mx-auto">
             {showFavoritesOnly
               ? 'Klik ikon hati pada kartu tempat tenang atau tombol "Simpan ke favorit" di halaman detail untuk menyimpannya di sini.'
+              : hasActiveSearch
+              ? 'Coba periksa ejaan kata kunci atau tampilkan semua tempat tenang yang tersedia.'
               : 'Saat ini rekomendasi tempat tenang pada database kami belum mencakup area tersebut. Kamu bisa memilih Kota/Kabupaten lain yang tersedia.'}
           </p>
           <button
             type="button"
             onClick={() => {
               setShowFavoritesOnly(false);
+              setSearchQuery('');
               setSelectedCity('all');
               saveSessionLocation({
                 selectedCity: 'all',
