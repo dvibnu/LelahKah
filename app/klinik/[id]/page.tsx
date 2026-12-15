@@ -48,12 +48,13 @@ function ClinicDetailSkeleton() {
   return (
     <main className="max-w-6xl mx-auto px-6 md:px-12 py-10 space-y-6">
       <div className="h-11 w-11 rounded-full bg-[#E5DEC9] animate-pulse" />
+      <div className="h-80 rounded-2xl bg-[#E5DEC9] animate-pulse" />
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
-        <div className="lg:col-span-8 space-y-6">
-          <div className="h-80 rounded-2xl bg-[#E5DEC9] animate-pulse" />
-          <div className="h-40 rounded-2xl bg-[#E5DEC9] animate-pulse" />
+        <div className="lg:col-span-7 space-y-4">
+          <div className="h-12 w-2/3 rounded-xl bg-[#E5DEC9] animate-pulse" />
+          <div className="h-28 rounded-2xl bg-[#E5DEC9] animate-pulse" />
         </div>
-        <div className="lg:col-span-4 h-96 rounded-2xl bg-[#E5DEC9] animate-pulse" />
+        <div className="lg:col-span-5 h-80 rounded-2xl bg-[#E5DEC9] animate-pulse" />
       </div>
     </main>
   );
@@ -200,54 +201,56 @@ function ClinicDetailContent() {
       : null;
 
   return (
-    <main className="max-w-6xl mx-auto px-6 md:px-12 pt-8 md:pt-10">
-      {/* Tombol Kembali (Ikon panah dengan lingkaran hover & klik) */}
-      <button
-        type="button"
-        onClick={() => router.push('/klinik')}
-        aria-label="Kembali ke daftar klinik"
-        title="Kembali"
-        className="w-11 h-11 rounded-full inline-flex items-center justify-center text-[#2C241E] hover:bg-[#E7DEC8]/80 hover:text-[#B64918] active:bg-[#DED1B6] active:scale-95 transition-all duration-200 mb-10 cursor-pointer"
-      >
-        <ArrowLeft className="w-5 h-5" />
-      </button>
-
-      {/* Judul Klinik & Badge */}
-      <div className="mb-6">
-        <div className="flex flex-wrap items-center gap-2 mb-3">
-          <span className="text-xs font-medium px-3 py-1 rounded-full bg-[#E7DEC8] text-[#6B4E35]">
-            {details.facility_type}
-          </span>
-          {details.bpjs_accepted && (
-            <span className="inline-flex items-center gap-1 text-xs font-medium px-3 py-1 rounded-full bg-emerald-100 text-emerald-800">
-              <ShieldCheck className="w-3.5 h-3.5" />
-              Menerima BPJS
-            </span>
-          )}
-          {details.emergency_available && (
-            <span className="inline-flex items-center gap-1 text-xs font-medium px-3 py-1 rounded-full bg-rose-100 text-rose-800">
-              <AlertCircle className="w-3.5 h-3.5" />
-              Layanan Darurat 24 Jam
-            </span>
-          )}
-        </div>
-
-        <h1 className="font-serif text-3xl md:text-5xl text-[#2C241E] leading-tight">
-          {clinic.name}
-        </h1>
+    <main className="max-w-6xl mx-auto px-6 md:px-12 pt-8 md:pt-10 space-y-10">
+      {/* Tombol Kembali (Ikon panah bulat dengan hover & klik) */}
+      <div>
+        <button
+          type="button"
+          onClick={() => router.push('/klinik')}
+          aria-label="Kembali ke daftar klinik"
+          title="Kembali"
+          className="w-11 h-11 rounded-full inline-flex items-center justify-center text-[#2C241E] hover:bg-[#E7DEC8]/80 hover:text-[#B64918] active:bg-[#DED1B6] active:scale-95 transition-all duration-200 cursor-pointer"
+        >
+          <ArrowLeft className="w-5 h-5" />
+        </button>
       </div>
 
-      {/* Grid Utama: Kolom Kiri (Konten) & Kolom Kanan (Card Petunjuk) */}
+      {/* Hero Foto Lebar Penuh */}
+      <div className="relative w-full h-[260px] sm:h-[380px] md:h-[440px] rounded-2xl overflow-hidden shadow-md border border-[#E5DEC9] bg-[#E5DEC9]">
+        <img
+          src={coverImage}
+          alt={clinic.name}
+          className="w-full h-full object-cover"
+        />
+      </div>
+
+      {/* Grid 2 Kolom: Kiri (Nama Klinik & Konten) & Kanan (Card Petunjuk) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
         {/* ================= KOLOM KIRI ================= */}
-        <div className="lg:col-span-8 space-y-10">
-          {/* Foto Utama Klinik */}
-          <div className="relative w-full h-[260px] sm:h-[360px] md:h-[400px] rounded-2xl overflow-hidden shadow-md border border-[#E5DEC9] bg-[#E5DEC9]">
-            <img
-              src={coverImage}
-              alt={clinic.name}
-              className="w-full h-full object-cover"
-            />
+        <div className="lg:col-span-7 space-y-8">
+          {/* Judul Klinik & Badge */}
+          <div>
+            <div className="flex flex-wrap items-center gap-2 mb-3">
+              <span className="text-xs font-medium px-3 py-1 rounded-full bg-[#E7DEC8] text-[#6B4E35]">
+                {details.facility_type}
+              </span>
+              {details.bpjs_accepted && (
+                <span className="inline-flex items-center gap-1 text-xs font-medium px-3 py-1 rounded-full bg-emerald-100 text-emerald-800">
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  Menerima BPJS
+                </span>
+              )}
+              {details.emergency_available && (
+                <span className="inline-flex items-center gap-1 text-xs font-medium px-3 py-1 rounded-full bg-rose-100 text-rose-800">
+                  <AlertCircle className="w-3.5 h-3.5" />
+                  Layanan Darurat 24 Jam
+                </span>
+              )}
+            </div>
+
+            <h1 className="font-serif text-3xl md:text-5xl text-[#2C241E] leading-tight">
+              {clinic.name}
+            </h1>
           </div>
 
           {/* Bagian 1: Tentang layanan */}
@@ -272,11 +275,11 @@ function ClinicDetailContent() {
             </p>
 
             {/* Kontak Telepon & Website */}
-            <div className="pt-2 flex flex-wrap gap-3">
+            <div className="pt-1 flex flex-wrap gap-2.5">
               {clinic.phone && (
                 <a
                   href={`tel:${clinic.phone.replace(/[^0-9+]/g, '')}`}
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#FAF7F2] border border-[#E5DEC9] text-xs font-medium text-[#2C241E] hover:border-[#B64918]"
+                  className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-[#FAF7F2] border border-[#E5DEC9] text-xs font-medium text-[#2C241E] hover:border-[#B64918]"
                 >
                   <PhoneCall className="w-3.5 h-3.5 text-[#B64918]" />
                   {clinic.phone}
@@ -287,7 +290,7 @@ function ClinicDetailContent() {
                   href={clinic.website_url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#FAF7F2] border border-[#E5DEC9] text-xs font-medium text-[#2C241E] hover:border-[#B64918]"
+                  className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-[#FAF7F2] border border-[#E5DEC9] text-xs font-medium text-[#2C241E] hover:border-[#B64918]"
                 >
                   <Globe className="w-3.5 h-3.5 text-[#B64918]" />
                   Situs Resmi Klinik
@@ -418,7 +421,7 @@ function ClinicDetailContent() {
         </div>
 
         {/* ================= KOLOM KANAN (STICKY SIDEBAR PETUNJUK) ================= */}
-        <aside className="lg:col-span-4 lg:sticky lg:top-10">
+        <aside className="lg:col-span-5 lg:sticky lg:top-10">
           <div className="rounded-3xl bg-[#FAF7F2] border border-[#E5DEC9] p-6 shadow-sm space-y-4">
             <div>
               <p className="text-[11px] uppercase tracking-widest font-semibold text-[#7A6B63]">
@@ -464,7 +467,7 @@ function ClinicDetailContent() {
 
             {/* Preview Peta Lokasi */}
             {embedMapUrl && (
-              <div className="w-full h-48 rounded-2xl overflow-hidden border border-[#E5DEC9] bg-[#DCE6E8]">
+              <div className="w-full h-52 rounded-2xl overflow-hidden border border-[#E5DEC9] bg-[#DCE6E8]">
                 <iframe
                   title={`Peta lokasi ${clinic.name}`}
                   src={embedMapUrl}
