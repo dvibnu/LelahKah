@@ -7,14 +7,19 @@ import { getNoteSaveErrorMessage } from '@/lib/supabase/errors';
 
 const cardColorSchema = z.enum(['orange', 'sage', 'wine']);
 
-const createBodySchema = z.object({
+const noteFieldsSchema = z.object({
   title: z.string().max(200).optional().default(''),
   plain_text: z.string().trim().min(1).max(20_000),
   content_json: z.unknown(),
   card_color: cardColorSchema.optional().default('orange'),
 });
 
-const updateBodySchema = createBodySchema.extend({
+const createBodySchema = noteFieldsSchema.extend({
+  // Hanya dipakai saat memindahkan catatan tamu yang sudah disematkan.
+  pinned_at: z.iso.datetime({ offset: true }).nullable().optional(),
+});
+
+const updateBodySchema = noteFieldsSchema.extend({
   id: z.string().uuid(),
 });
 
@@ -22,6 +27,24 @@ const acknowledgeBodySchema = z.object({
   id: z.string().uuid(),
   acknowledgeRisk: z.literal(true),
 });
+
+const pinBodySchema = z.object({
+  id: z.string().uuid(),
+  pinned: z.boolean(),
+});
+
+const MAX_PINNED_NOTES = 3;
+
+function getPinErrorMessage(error: {
+  code?: string;
+  message?: string;
+} | null): string {
+  if (error?.code === 'PGRST204' || error?.code === '42703') {
+    return 'Fitur sematan belum tersedia. Jalankan migrasi database terlebih dahulu.';
+  }
+
+  return 'Gagal memperbarui sematan catatan. Silakan coba lagi.';
+}
 
 // Batas kasar untuk mencegah payload JSON yang tidak wajar.
 const MAX_CONTENT_JSON_LENGTH = 200_000;
@@ -85,6 +108,22 @@ export async function POST(request: Request) {
     const finalTitle = parsed.data.title.trim() || 'Catatan Tanpa Judul';
     const assessment = assessRisk(`${finalTitle}\n${parsed.data.plain_text}`);
 
+    // Sematan dari catatan tamu dipertahankan bila kuota masih tersedia.
+    const requestedPinnedAt = parsed.data.pinned_at ?? null;
+    let pinnedAt: string | null = null;
+
+    if (requestedPinnedAt) {
+      const { count, error: pinCountError } = await supabase
+        .from('private_notes')
+        .select('id', { count: 'exact', head: true })
+        .eq('user_id', user.id)
+        .not('pinned_at', 'is', null);
+
+      if (!pinCountError && (count ?? 0) < MAX_PINNED_NOTES) {
+        pinnedAt = requestedPinnedAt;
+      }
+    }
+
     const riskFields = {
       risk_level: assessment.level,
       risk_score: assessment.score,
@@ -106,34 +145,34 @@ export async function POST(request: Request) {
       updated_at: now,
     };
 
-    const { data, error } = await supabase
-      .from('private_notes')
-      .insert([{ ...baseNote, ...riskFields }])
-      .select()
-      .single();
-
-    // Migrasi kolom risiko belum dijalankan: catatan tetap disimpan agar
-    // pengguna tidak kehilangan tulisannya, metadata risiko dilengkapi di
-    // respons sehingga UI langsung bisa menampilkan peringatan.
-    if (error?.code === 'PGRST204') {
-      const fallback = await supabase
+    const insertNote = (extraFields: Record<string, unknown>) =>
+      supabase
         .from('private_notes')
-        .insert([baseNote])
+        .insert([{ ...baseNote, ...extraFields }])
         .select()
         .single();
 
-      if (fallback.error) {
-        console.error('Gagal menyimpan catatan:', fallback.error.code);
-        return NextResponse.json(
-          { error: getNoteSaveErrorMessage(fallback.error) },
-          { status: 500 },
-        );
-      }
+    let { data, error } = await insertNote({
+      ...riskFields,
+      pinned_at: pinnedAt,
+    });
 
-      return NextResponse.json(
-        { note: { ...fallback.data, ...riskFields } },
-        { status: 201 },
-      );
+    // Migrasi kolom risiko/sematan belum dijalankan: catatan tetap disimpan
+    // agar pengguna tidak kehilangan tulisannya. Metadata risiko tetap
+    // dikembalikan ke UI; sematan hanya ikut bila kolomnya tersedia.
+    if (error?.code === 'PGRST204') {
+      const pinnedColumnMissing = error.message?.includes('pinned_at') ?? false;
+      const riskColumnMissing = error.message?.includes('risk_') ?? false;
+      const fallbackFields: Record<string, unknown> = {};
+
+      if (!pinnedColumnMissing) fallbackFields.pinned_at = pinnedAt;
+      if (!riskColumnMissing) Object.assign(fallbackFields, riskFields);
+
+      ({ data, error } = await insertNote(fallbackFields));
+
+      if (error?.code === 'PGRST204') {
+        ({ data, error } = await insertNote({}));
+      }
     }
 
     if (error) {
@@ -144,7 +183,10 @@ export async function POST(request: Request) {
       );
     }
 
-    return NextResponse.json({ note: data }, { status: 201 });
+    return NextResponse.json(
+      { note: { ...riskFields, ...data } },
+      { status: 201 },
+    );
   } catch (error) {
     console.error(
       'Notes API error:',
@@ -182,6 +224,70 @@ export async function PATCH(request: Request) {
         { error: 'Data catatan tidak valid.' },
         { status: 400 },
       );
+    }
+
+    // Menyematkan atau melepas sematan catatan (maksimal 3 per pengguna).
+    if ('pinned' in json) {
+      const parsed = pinBodySchema.safeParse(json);
+      if (!parsed.success) {
+        return NextResponse.json(
+          { error: 'Data sematan tidak valid.' },
+          { status: 400 },
+        );
+      }
+
+      if (parsed.data.pinned) {
+        const { count, error: countError } = await supabase
+          .from('private_notes')
+          .select('id', { count: 'exact', head: true })
+          .eq('user_id', user.id)
+          .not('pinned_at', 'is', null)
+          .neq('id', parsed.data.id);
+
+        if (countError) {
+          console.error('Gagal memeriksa kuota sematan:', countError.code);
+          return NextResponse.json(
+            { error: getPinErrorMessage(countError) },
+            { status: 500 },
+          );
+        }
+
+        if ((count ?? 0) >= MAX_PINNED_NOTES) {
+          return NextResponse.json(
+            {
+              error: `Maksimal ${MAX_PINNED_NOTES} catatan dapat disematkan. Lepas sematan salah satu catatan terlebih dahulu.`,
+            },
+            { status: 409 },
+          );
+        }
+      }
+
+      const { data, error } = await supabase
+        .from('private_notes')
+        .update({
+          pinned_at: parsed.data.pinned ? new Date().toISOString() : null,
+        })
+        .eq('id', parsed.data.id)
+        .eq('user_id', user.id)
+        .select()
+        .single();
+
+      if (error?.code === 'PGRST116') {
+        return NextResponse.json(
+          { error: 'Catatan tidak ditemukan.' },
+          { status: 404 },
+        );
+      }
+
+      if (error) {
+        console.error('Gagal memperbarui sematan catatan:', error.code);
+        return NextResponse.json(
+          { error: getPinErrorMessage(error) },
+          { status: 500 },
+        );
+      }
+
+      return NextResponse.json({ note: data });
     }
 
     // Hanya menandai bahwa pengguna sudah melihat peringatan risiko.

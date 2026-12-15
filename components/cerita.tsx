@@ -2,7 +2,7 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Plus, Search, ShieldAlert, Trash2, X, Lock } from 'lucide-react';
+import { Plus, Search, ShieldAlert, Trash2, X, Lock, Pin } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import Navbar from './navbar';
@@ -42,6 +42,7 @@ interface Note {
   risk_rules_version?: string | null;
   risk_checked_at?: string | null;
   risk_acknowledged_at?: string | null;
+  pinned_at?: string | null;
 }
 
 const NOTE_COLOR_STYLES: Record<CardColor, string> = {
@@ -61,6 +62,27 @@ const CARD_COLORS: {
 ];
 
 const GUEST_NOTES_KEY = 'lelahkah_notes_guest';
+const MAX_PINNED_NOTES = 3;
+
+const toNoteTimestamp = (value?: string | null) => {
+  if (!value) return 0;
+  const timestamp = Date.parse(value);
+  return Number.isFinite(timestamp) ? timestamp : 0;
+};
+
+// Catatan tersemat selalu di atas; yang terakhir disematkan menempati
+// urutan pertama (paling atas kiri). Sisanya diurutkan dari yang terbaru.
+const sortNotes = (items: Note[]) =>
+  [...items].sort((a, b) => {
+    const pinnedDiff = toNoteTimestamp(b.pinned_at) - toNoteTimestamp(a.pinned_at);
+    if (pinnedDiff !== 0) return pinnedDiff;
+
+    const createdDiff =
+      toNoteTimestamp(b.created_at) - toNoteTimestamp(a.created_at);
+    if (createdDiff !== 0) return createdDiff;
+
+    return a.id.localeCompare(b.id);
+  });
 
 export default function Cerita() {
   const router = useRouter();
@@ -79,6 +101,8 @@ export default function Cerita() {
   const [newColor, setNewColor] = useState<CardColor>('orange');
   const [saveError, setSaveError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+  const [pinningNoteId, setPinningNoteId] = useState<string | null>(null);
+  const [noteActionError, setNoteActionError] = useState<string | null>(null);
 
   const [draftRisk, setDraftRisk] = useState<RiskAssessment | null>(null);
   const [riskDismissed, setRiskDismissed] = useState(false);
@@ -170,6 +194,7 @@ export default function Cerita() {
                 plain_text: guestNote.plain_text,
                 content_json: guestNote.content_json,
                 card_color: guestNote.card_color,
+                pinned_at: guestNote.pinned_at ?? null,
               }),
             });
 
@@ -313,10 +338,12 @@ export default function Cerita() {
     scheduleRiskCheck(plainText, titleRef.current);
   };
 
-  const filteredNotes = notes.filter((note) =>
-    `${note.title} ${note.plain_text}`
-      .toLowerCase()
-      .includes(searchTerm.toLowerCase())
+  const filteredNotes = sortNotes(
+    notes.filter((note) =>
+      `${note.title} ${note.plain_text}`
+        .toLowerCase()
+        .includes(searchTerm.toLowerCase())
+    )
   );
 
   const saveNote = async (
@@ -560,11 +587,90 @@ export default function Cerita() {
     handleDismissRisk();
   };
 
+  const handleTogglePin = async (e: React.MouseEvent, note: Note) => {
+    e.stopPropagation();
+    if (pinningNoteId) return;
+
+    setNoteActionError(null);
+    const isPinned = Boolean(note.pinned_at);
+
+    if (
+      !isPinned &&
+      notes.filter((item) => Boolean(item.pinned_at)).length >=
+        MAX_PINNED_NOTES
+    ) {
+      setNoteActionError(
+        `Maksimal ${MAX_PINNED_NOTES} catatan dapat disematkan. Lepas sematan salah satu catatan terlebih dahulu.`
+      );
+      return;
+    }
+
+    const nextPinnedAt = isPinned ? null : new Date().toISOString();
+    const optimisticNotes = notes.map((item) =>
+      item.id === note.id ? { ...item, pinned_at: nextPinnedAt } : item
+    );
+
+    setPinningNoteId(note.id);
+    setNotes(optimisticNotes);
+
+    if (!userId) {
+      try {
+        writeGuestNotes(optimisticNotes);
+      } catch {
+        setNotes(notes);
+        setNoteActionError('Gagal menyimpan sematan di perangkat ini.');
+      } finally {
+        setPinningNoteId(null);
+      }
+      return;
+    }
+
+    try {
+      const response = await fetch('/api/notes', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: note.id, pinned: !isPinned }),
+      });
+      const result = (await response.json().catch(() => null)) as
+        | { note?: Note; error?: string }
+        | null;
+
+      if (!response.ok || !result?.note) {
+        throw new Error(
+          result?.error ?? 'Gagal memperbarui sematan catatan.'
+        );
+      }
+
+      const savedNote = result.note;
+      const nextNotes = optimisticNotes.map((item) =>
+        item.id === note.id ? savedNote : item
+      );
+      setNotes(nextNotes);
+      syncLocalBackup(userId, nextNotes);
+    } catch (error) {
+      setNotes((prev) =>
+        prev.map((item) =>
+          item.id === note.id
+            ? { ...item, pinned_at: note.pinned_at ?? null }
+            : item
+        )
+      );
+      setNoteActionError(
+        error instanceof Error
+          ? error.message
+          : 'Gagal memperbarui sematan catatan.'
+      );
+    } finally {
+      setPinningNoteId(null);
+    }
+  };
+
   const handleDeleteNote = async (
     e: React.MouseEvent,
     id: string
   ) => {
     e.stopPropagation();
+    setNoteActionError(null);
 
     const nextNotes = notes.filter((note) => note.id !== id);
     setNotes(nextNotes);
@@ -741,7 +847,7 @@ export default function Cerita() {
             <div className="absolute inset-0 bg-black/25" />
             <div className="relative z-10 flex h-full flex-col items-center justify-center text-center px-4">
               <h1 className="font-serif text-[28px] md:text-4xl text-white mb-3">
-                <span className="bg-black/15 px-2 py-1 text-[#D36A32]">
+                <span className="bg-black/15 px-2 py-1 text-[#ff6411]">
                   Hai
                 </span>{' '}
                 {userName}!
@@ -801,6 +907,15 @@ export default function Cerita() {
                 </motion.div>
               )}
             </AnimatePresence>
+
+            {noteActionError && (
+              <p
+                role="alert"
+                className="mt-4 rounded-lg border border-[#E8C4B4] bg-[#FFF6F0] px-3.5 py-2.5 text-xs leading-relaxed text-[#9E3223]"
+              >
+                {noteActionError}
+              </p>
+            )}
           </section>
 
           {/* GRID KARTU CATATAN / STATE KOSONG */}
@@ -843,58 +958,107 @@ export default function Cerita() {
               </div>
             ) : (
               <div className="grid grid-cols-1 min-[520px]:grid-cols-3 gap-3 md:gap-4">
-                {filteredNotes.map((note, idx) => (
-                  <motion.article
-                    key={note.id}
-                    onClick={() => openEditNote(note)}
-                    initial={{ opacity: 0, y: 12 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ duration: 0.35, delay: idx * 0.05 }}
-                    className={`${
-                      NOTE_COLOR_STYLES[note.card_color]
-                    } group relative min-h-[251px] rounded-xl p-[10px] shadow-lg cursor-pointer transition-shadow hover:shadow-xl`}
-                  >
-                    <button
-                      type="button"
-                      onClick={(e) => handleDeleteNote(e, note.id)}
-                      aria-label="Hapus catatan"
-                      className="absolute right-3 top-3 z-10 rounded-full bg-black/20 p-1.5 text-white opacity-0 transition-opacity hover:bg-black/40 group-hover:opacity-100 cursor-pointer"
+                {filteredNotes.map((note, idx) => {
+                  const isPinned = Boolean(note.pinned_at);
+
+                  return (
+                    <motion.article
+                      key={note.id}
+                      layout="position"
+                      onClick={() => openEditNote(note)}
+                      initial={{ opacity: 0, y: 12 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ duration: 0.35, delay: idx * 0.05 }}
+                      className={`${
+                        NOTE_COLOR_STYLES[note.card_color]
+                      } group relative min-h-[251px] rounded-xl p-[10px] shadow-lg cursor-pointer transition-shadow hover:shadow-xl`}
                     >
-                      <Trash2 size={13} />
-                    </button>
-
-                    <div className="h-[124px] w-[95%] max-w-md mx-auto bg-white p-2 overflow-hidden mt-2.5 mb-3">
-                      <div className="flex justify-center gap-1.5 mb-2">
-                        {[0, 1, 2].map((i) => (
-                          <span
-                            key={i}
-                            className={`w-2 h-2 rounded-full ${
-                              NOTE_COLOR_STYLES[note.card_color]
-                            }`}
-                          />
-                        ))}
+                      <div className="h-[124px] w-[95%] max-w-md mx-auto bg-white p-2 overflow-hidden mt-2.5 mb-2">
+                        <div className="flex justify-center gap-1.5 mb-2">
+                          {[0, 1, 2].map((i) => (
+                            <span
+                              key={i}
+                              className={`w-2 h-2 rounded-full ${
+                                NOTE_COLOR_STYLES[note.card_color]
+                              }`}
+                            />
+                          ))}
+                        </div>
+                        <p className="font-mono text-[8px] leading-[1.3] text-[#39302A] text-justify whitespace-pre-wrap line-clamp-10">
+                          {note.plain_text}
+                        </p>
                       </div>
-                      <p className="font-mono text-[8px] leading-[1.3] text-[#39302A] text-justify whitespace-pre-wrap line-clamp-10">
-                        {note.plain_text}
-                      </p>
-                    </div>
 
-                    <h3 className="font-serif text-base text-[#2A1D18] leading-tight">
-                      {note.title}
-                    </h3>
-                    <div className="mt-1 flex items-center justify-between gap-2">
-                      <p className="text-[7px] text-[#3A302A]">
-                        {new Date(note.created_at).toLocaleDateString('id-ID')}
-                      </p>
-                      {isElevatedRisk(note.risk_level) && (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-black/25 px-2 py-0.5 text-[8px] font-medium text-white">
-                          <ShieldAlert size={10} aria-hidden="true" />
-                          Perlu perhatian
-                        </span>
-                      )}
-                    </div>
-                  </motion.article>
-                ))}
+                      <h3
+                        className={`ml-1 font-serif text-base leading-tight ${
+                          note.card_color === 'sage' || note.card_color === 'wine'
+                            ? 'text-white/80'
+                            : 'text-[#2A1D18]'
+                        }`}
+                      >
+                        {note.title}
+                      </h3>
+                      <div className="ml-1 mt-1 flex items-center justify-between gap-2">
+                        <p
+                          className={`text-[7px] ${
+                            note.card_color === 'sage' || note.card_color === 'wine'
+                              ? 'text-white/75'
+                              : 'text-[#2A1D18]'
+                          }`}
+                        >
+                          {new Date(note.created_at).toLocaleDateString('id-ID')}
+                        </p>
+                        {isElevatedRisk(note.risk_level) && (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-black/25 px-2 py-0.5 text-[8px] font-medium text-white">
+                            <ShieldAlert size={10} aria-hidden="true" />
+                            Perlu perhatian
+                          </span>
+                        )}
+                      </div>                      
+
+                      <div className="flex shrink-0 items-center justify-end gap-1 mr-1">
+                        <button
+                          type="button"
+                          onClick={(e) => handleTogglePin(e, note)}
+                          disabled={pinningNoteId !== null}
+                          aria-label={
+                            isPinned
+                              ? 'Lepas sematan catatan'
+                              : 'Sematkan catatan ke atas'
+                          }
+                          aria-pressed={isPinned}
+                          title={
+                            isPinned
+                              ? 'Lepas sematan'
+                              : 'Sematkan ke paling atas'
+                          }
+                          className={`inline-flex h-7 w-7 items-center justify-center rounded-full transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 ${
+                            isPinned
+                              ? 'bg-white text-[#2A1D18] hover:bg-[#F4EBDD]'
+                              : 'bg-black/15 text-white hover:bg-black/30'
+                          }`}
+                        >
+                          <Pin
+                            size={13}
+                            fill={isPinned ? 'currentColor' : 'none'}
+                          />
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={(e) => handleDeleteNote(e, note.id)}
+                          disabled={pinningNoteId !== null}
+                          aria-label="Hapus catatan"
+                          title="Hapus catatan"
+                          className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-black/15 text-white transition-colors hover:bg-[#9E3223] disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 cursor-pointer"
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
+
+                    </motion.article>
+                  );
+                })}
               </div>
             )}
           </section>
