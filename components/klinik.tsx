@@ -222,7 +222,7 @@ export default function KlinikPageContent() {
     <>
       <Navbar />
 
-      <div className="max-w-[1440px] mx-auto px-6 md:px-12 lg:px-16 py-8">
+      <div className="w-full max-w-[1440px] mx-auto px-6 md:px-12 lg:px-16">
         {/* 1. HERO BANNER */}
         <div className="relative rounded-3xl overflow-hidden min-h-[360px] md:min-h-[420px] flex items-end p-8 md:p-12 shadow-md bg-[#3B2B20]">
           <div

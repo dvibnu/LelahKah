@@ -185,7 +185,7 @@ export default function TempatTenangContent() {
       : { lat: -6.9933, lng: 110.4203 };
 
   return (
-    <section className="max-w-[1440px] mx-auto px-6 md:px-12 lg:px-16 py-10">
+    <section className="mx-auto w-full max-w-[1440px] px-6 md:px-12 lg:px-16">
       {/* Bagian Peta & Lokasi Terpilih */}
       <div className="mb-10">
         <div className="w-full h-[360px] rounded-2xl overflow-hidden border border-[#DED5C3] shadow-sm bg-[#EAE4D7]">
