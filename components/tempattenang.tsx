@@ -1,11 +1,28 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
-import { Filter, MapPin, Navigation } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import dynamic from 'next/dynamic';
+import { useRouter } from 'next/navigation';
+import { Filter, Heart, MapPin, Navigation } from 'lucide-react';
 import { getActiveQuietPlaces } from '@/lib/queries/tempattenang';
 import { QuietPlaceCard, QuietPlaceItem } from '@/components/tempattenangcard';
 
+const QuietPlacesMap = dynamic(() => import('@/components/QuietPlacesMap'), {
+  ssr: false,
+  loading: () => (
+    <div className="w-full h-[380px] rounded-2xl border border-[#DED5C3] bg-[#EAE4D7] animate-pulse" />
+  ),
+});
+
+const FAVORITE_QUIET_PLACES_KEY = 'lelahkah_favorite_quiet_places';
+const SESSION_QUIET_LOCATION_KEY = 'lelahkah_quiet_session_location';
 const MAX_NEARBY_KM = 25;
+
+interface SavedSessionLocation {
+  selectedCity: string;
+  userCoords: { lat: number; lng: number } | null;
+  detectedRegionLabel: string | null;
+}
 
 function getDistanceKm(
   lat1: number,
@@ -53,11 +70,22 @@ function extractCityOrRegency(place: QuietPlaceItem): string {
   return place.district || 'Lainnya';
 }
 
+function formatGeolocationError(err: GeolocationPositionError): string {
+  if (err.code === err.PERMISSION_DENIED) {
+    return 'Izin akses lokasi diblokir oleh browser. Klik ikon gembok/pengaturan di sebelah kiri URL browser lalu pilih "Izinkan Lokasi", atau pilih Kota/Kabupaten secara manual.';
+  }
+  if (err.code === err.POSITION_UNAVAILABLE) {
+    return 'Sinyal lokasi perangkat tidak tersedia. Pastikan Location Services di Windows/HP aktif, atau pilih Kota/Kabupaten secara manual.';
+  }
+  if (err.code === err.TIMEOUT) {
+    return 'Waktu deteksi lokasi habis. Coba klik "Deteksi Lokasi Saya" sekali lagi atau pilih Kota/Kabupaten secara manual.';
+  }
+  return 'Gagal mendeteksi lokasi. Silakan pilih Kota/Kabupaten secara manual pada menu pilihan.';
+}
+
 export default function TempatTenangContent() {
+  const router = useRouter();
   const [places, setPlaces] = useState<QuietPlaceItem[]>([]);
-  const [selectedPlace, setSelectedPlace] = useState<QuietPlaceItem | null>(
-    null
-  );
   const [selectedCity, setSelectedCity] = useState<string>('');
   const [userCoords, setUserCoords] = useState<{
     lat: number;
@@ -68,7 +96,60 @@ export default function TempatTenangContent() {
   );
   const [locating, setLocating] = useState<boolean>(false);
   const [locationError, setLocationError] = useState<string | null>(null);
+
+  const [favoriteIds, setFavoriteIds] = useState<string[]>([]);
+  const [showFavoritesOnly, setShowFavoritesOnly] = useState<boolean>(false);
   const [loading, setLoading] = useState(true);
+
+  const watchIdRef = useRef<number | null>(null);
+  const selectedCityRef = useRef<string>('');
+  const detectedRegionRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    selectedCityRef.current = selectedCity;
+    detectedRegionRef.current = detectedRegionLabel;
+  }, [selectedCity, detectedRegionLabel]);
+
+  const saveSessionLocation = (payload: SavedSessionLocation) => {
+    try {
+      sessionStorage.setItem(
+        SESSION_QUIET_LOCATION_KEY,
+        JSON.stringify(payload)
+      );
+    } catch {
+      // Abaikan jika sessionStorage dibatasi browser
+    }
+  };
+
+  // Mulai pemantauan GPS live agar titik berdiri user terus ter-update di peta
+  const startLivePositionWatch = () => {
+    if (
+      typeof navigator === 'undefined' ||
+      !navigator.geolocation ||
+      watchIdRef.current !== null
+    ) {
+      return;
+    }
+
+    watchIdRef.current = navigator.geolocation.watchPosition(
+      (pos) => {
+        const liveCoords = {
+          lat: pos.coords.latitude,
+          lng: pos.coords.longitude,
+        };
+        setUserCoords(liveCoords);
+        saveSessionLocation({
+          selectedCity: selectedCityRef.current,
+          userCoords: liveCoords,
+          detectedRegionLabel: detectedRegionRef.current,
+        });
+      },
+      () => {
+        // Abaikan error pasif watchPosition
+      },
+      { enableHighAccuracy: false, maximumAge: 10000, timeout: 15000 }
+    );
+  };
 
   useEffect(() => {
     async function loadPlaces() {
@@ -81,8 +162,82 @@ export default function TempatTenangContent() {
         setLoading(false);
       }
     }
+
+    const restoreSessionLocation = () => {
+      try {
+        const raw = sessionStorage.getItem(SESSION_QUIET_LOCATION_KEY);
+        if (!raw) return;
+        const parsed = JSON.parse(raw) as SavedSessionLocation;
+        if (parsed.selectedCity) {
+          setSelectedCity(parsed.selectedCity);
+          selectedCityRef.current = parsed.selectedCity;
+        }
+        if (parsed.detectedRegionLabel) {
+          setDetectedRegionLabel(parsed.detectedRegionLabel);
+          detectedRegionRef.current = parsed.detectedRegionLabel;
+        }
+        if (parsed.userCoords) {
+          setUserCoords(parsed.userCoords);
+          startLivePositionWatch();
+        }
+      } catch {
+        // Abaikan jika JSON rusak
+      }
+    };
+
+    const syncFavorites = () => {
+      try {
+        const saved = localStorage.getItem(FAVORITE_QUIET_PLACES_KEY);
+        const list: string[] = saved ? JSON.parse(saved) : [];
+        setFavoriteIds(Array.isArray(list) ? list : []);
+      } catch {
+        setFavoriteIds([]);
+      }
+    };
+
+    restoreSessionLocation();
     loadPlaces();
+    syncFavorites();
+
+    if (typeof navigator !== 'undefined' && navigator.permissions?.query) {
+      navigator.permissions
+        .query({ name: 'geolocation' })
+        .then((status) => {
+          if (status.state === 'granted') {
+            startLivePositionWatch();
+          }
+        })
+        .catch(() => {});
+    }
+
+    window.addEventListener('focus', syncFavorites);
+    window.addEventListener('storage', syncFavorites);
+    return () => {
+      window.removeEventListener('focus', syncFavorites);
+      window.removeEventListener('storage', syncFavorites);
+      if (watchIdRef.current !== null && navigator.geolocation) {
+        navigator.geolocation.clearWatch(watchIdRef.current);
+        watchIdRef.current = null;
+      }
+    };
   }, []);
+
+  const handleToggleFavorite = (locationId: string) => {
+    setFavoriteIds((prev) => {
+      const updated = prev.includes(locationId)
+        ? prev.filter((id) => id !== locationId)
+        : [...prev, locationId];
+      try {
+        localStorage.setItem(
+          FAVORITE_QUIET_PLACES_KEY,
+          JSON.stringify(updated)
+        );
+      } catch {
+        // Abaikan jika storage penuh
+      }
+      return updated;
+    });
+  };
 
   const cities = useMemo(() => {
     const unique = new Set<string>();
@@ -106,7 +261,9 @@ export default function TempatTenangContent() {
       async (position) => {
         const lat = position.coords.latitude;
         const lng = position.coords.longitude;
-        setUserCoords({ lat, lng });
+        const coords = { lat, lng };
+        setUserCoords(coords);
+        startLivePositionWatch();
 
         let label = 'Lokasi GPS Saat Ini';
         try {
@@ -130,25 +287,61 @@ export default function TempatTenangContent() {
           // Abaikan jika reverse geocoding gagal
         }
 
+        setShowFavoritesOnly(false);
         setDetectedRegionLabel(label);
         setSelectedCity('gps_current');
-        setSelectedPlace(null);
+        saveSessionLocation({
+          selectedCity: 'gps_current',
+          userCoords: coords,
+          detectedRegionLabel: label,
+        });
         setLocating(false);
       },
-      () => {
-        setLocationError(
-          'Izin akses lokasi ditolak oleh browser. Silakan pilih Kota/Kabupaten secara manual pada menu pilihan.'
-        );
+      (err) => {
+        setLocationError(formatGeolocationError(err));
         setLocating(false);
       },
-      { enableHighAccuracy: true, timeout: 10000 }
+      { enableHighAccuracy: false, maximumAge: 30000, timeout: 15000 }
     );
   };
 
-  const hasChosenLocation = selectedCity !== '';
+  const handleLocateUserPinOnly = () => {
+    if (!navigator.geolocation) {
+      setLocationError('Browser kamu tidak mendukung deteksi lokasi GPS.');
+      return;
+    }
+
+    setLocationError(null);
+
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        const coords = {
+          lat: position.coords.latitude,
+          lng: position.coords.longitude,
+        };
+        setUserCoords(coords);
+        startLivePositionWatch();
+        saveSessionLocation({
+          selectedCity,
+          userCoords: coords,
+          detectedRegionLabel,
+        });
+      },
+      (err) => {
+        setLocationError(formatGeolocationError(err));
+      },
+      { enableHighAccuracy: false, maximumAge: 30000, timeout: 15000 }
+    );
+  };
+
+  const hasActiveView = showFavoritesOnly || selectedCity !== '';
 
   const filteredPlaces = useMemo(() => {
-    if (!hasChosenLocation) return [];
+    if (!hasActiveView) return [];
+
+    if (showFavoritesOnly) {
+      return places.filter((p) => favoriteIds.includes(p.id));
+    }
 
     if (selectedCity === 'gps_current' && userCoords) {
       return places
@@ -175,31 +368,35 @@ export default function TempatTenangContent() {
       }
       return true;
     });
-  }, [places, hasChosenLocation, selectedCity, userCoords]);
+  }, [
+    places,
+    hasActiveView,
+    showFavoritesOnly,
+    favoriteIds,
+    selectedCity,
+    userCoords,
+  ]);
 
-  const mapCenter =
-    selectedPlace?.lat && selectedPlace?.lng
-      ? { lat: selectedPlace.lat, lng: selectedPlace.lng }
-      : userCoords
-      ? userCoords
-      : { lat: -6.9933, lng: 110.4203 };
+  const handleOpenPlaceDetail = (place: QuietPlaceItem) => {
+    if (userCoords) {
+      router.push(
+        `/tempattenang/${place.id}?lat=${userCoords.lat}&lng=${userCoords.lng}`
+      );
+    } else {
+      router.push(`/tempattenang/${place.id}`);
+    }
+  };
 
   return (
     <section className="mx-auto w-full max-w-[1440px] px-6 md:px-12 lg:px-16 py-5">
-      {/* Bagian Peta & Lokasi Terpilih */}
+      {/* Bagian Peta Interaktif & Filter Lokasi */}
       <div className="mb-10">
-        <div className="w-full h-[360px] rounded-2xl overflow-hidden border border-[#DED5C3] shadow-sm bg-[#EAE4D7]">
-          <iframe
-            title="Peta Tempat Tenang"
-            className="w-full h-full border-0"
-            loading="lazy"
-            src={`https://www.openstreetmap.org/export/embed.html?bbox=${
-              mapCenter.lng - 0.015
-            }%2C${mapCenter.lat - 0.015}%2C${mapCenter.lng + 0.015}%2C${
-              mapCenter.lat + 0.015
-            }&layer=mapnik&marker=${mapCenter.lat}%2C${mapCenter.lng}`}
-          />
-        </div>
+        <QuietPlacesMap
+          places={filteredPlaces}
+          userCoords={userCoords}
+          onSelectPlace={handleOpenPlaceDetail}
+          onRequestLocate={handleLocateUserPinOnly}
+        />
 
         <div className="mt-8 flex flex-col md:flex-row md:items-end justify-between gap-4">
           <div>
@@ -207,46 +404,66 @@ export default function TempatTenangContent() {
               Peta <span className="text-[#B64918]">Tempat Tenang</span>
             </h1>
             <p className="text-sm text-[#5C534A] mt-1">
-              {selectedCity === 'gps_current' && detectedRegionLabel
+              {showFavoritesOnly
+                ? `Menampilkan ${filteredPlaces.length} tempat tenang yang kamu simpan ke favorit.`
+                : selectedCity === 'gps_current' && detectedRegionLabel
                 ? `Menampilkan rekomendasi tempat tenang di sekitar ${detectedRegionLabel}`
+                : selectedCity && selectedCity !== 'all'
+                ? `Menampilkan rekomendasi tempat tenang di sekitar ${selectedCity}`
+                : selectedCity === 'all'
+                ? 'Menampilkan semua rekomendasi tempat tenang yang tersedia.'
                 : 'Pilih Kota/Kabupaten atau deteksi lokasimu saat ini untuk menemukan ruang tenang di sekitarmu.'}
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
+            {/* Tombol Menu Favorit */}
             <button
               type="button"
-              onClick={handleDetectLocation}
-              disabled={locating}
+              onClick={() => setShowFavoritesOnly((prev) => !prev)}
               className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-medium border transition-colors cursor-pointer ${
-                selectedCity === 'gps_current'
+                showFavoritesOnly
                   ? 'bg-[#B64918] text-white border-[#B64918]'
                   : 'bg-[#FAF7F2] text-[#2C241E] border-[#DED5C3] hover:border-[#B64918]'
               }`}
             >
-              <Navigation className="w-3.5 h-3.5" />
-              {locating ? 'Mendeteksi Lokasi...' : 'Deteksi Lokasi Saya'}
+              <Heart
+                className={`w-3.5 h-3.5 ${
+                  showFavoritesOnly
+                    ? 'fill-current text-white'
+                    : favoriteIds.length > 0
+                    ? 'fill-rose-500 text-rose-500'
+                    : ''
+                }`}
+              />
+              <span>
+                Favorit{favoriteIds.length > 0 ? ` (${favoriteIds.length})` : ''}
+              </span>
             </button>
 
+            {/* Dropdown Pilih Kota / Kabupaten */}
             <div className="relative inline-flex items-center">
               <Filter className="w-3.5 h-3.5 text-[#5C534A] absolute left-3.5 pointer-events-none" />
               <select
-                value={selectedCity}
+                value={showFavoritesOnly ? '' : selectedCity}
                 onChange={(e) => {
-                  setSelectedCity(e.target.value);
-                  setSelectedPlace(null);
-                  if (e.target.value !== 'gps_current') {
-                    setUserCoords(null);
-                    setDetectedRegionLabel(null);
-                  }
+                  const nextCity = e.target.value;
+                  setShowFavoritesOnly(false);
+                  setSelectedCity(nextCity);
+                  saveSessionLocation({
+                    selectedCity: nextCity,
+                    userCoords,
+                    detectedRegionLabel:
+                      nextCity === 'gps_current' ? detectedRegionLabel : null,
+                  });
                 }}
                 aria-label="Pilih Kota atau Kabupaten"
                 className="pl-9 pr-8 py-2 rounded-xl text-xs font-medium bg-[#FAF7F2] text-[#2C241E] border border-[#DED5C3] focus:outline-none focus:border-[#B64918] cursor-pointer"
               >
                 <option value="">-- Pilih Kota / Kabupaten --</option>
-                {selectedCity === 'gps_current' && detectedRegionLabel && (
+                {userCoords && (
                   <option value="gps_current">
-                    Lokasi Saya ({detectedRegionLabel})
+                    Lokasi Saya ({detectedRegionLabel || 'GPS Aktif'})
                   </option>
                 )}
                 {cities.map((city) => (
@@ -265,59 +482,14 @@ export default function TempatTenangContent() {
             {locationError}
           </p>
         )}
-
-        {hasChosenLocation && filteredPlaces.length > 0 && (
-          <div className="mt-6">
-            <p className="text-xs font-medium text-[#B64918] mb-2">
-              Lokasi Terpilih
-            </p>
-            <div className="p-6 rounded-2xl bg-[#EAE4D7] border border-[#DED5C3] min-h-[110px]">
-              {selectedPlace ? (
-                <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-                  <div>
-                    <span className="text-xs font-medium text-[#B64918]">
-                      {selectedPlace.quiet_places.place_category} •{' '}
-                      {selectedPlace.quiet_places.noise_level || 'Tenang'}
-                    </span>
-                    <h2 className="font-serif text-2xl text-[#2C241E] mt-0.5">
-                      {selectedPlace.name}
-                    </h2>
-                    <p className="text-sm text-[#4A4138] mt-1">
-                      {selectedPlace.address}
-                    </p>
-                    {selectedPlace.quiet_places.accessibility_notes && (
-                      <p className="text-xs text-[#6B5E52] mt-1.5">
-                        Catatan: {selectedPlace.quiet_places.accessibility_notes}
-                      </p>
-                    )}
-                  </div>
-
-                  {selectedPlace.lat && selectedPlace.lng && (
-                    <a
-                      href={`https://www.google.com/maps/search/?api=1&query=${selectedPlace.lat},${selectedPlace.lng}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="shrink-0 px-4 py-2.5 rounded-xl bg-[#B64918] text-white text-xs font-medium hover:bg-[#9A3C12] transition-colors text-center"
-                    >
-                      Buka di Google Maps
-                    </a>
-                  )}
-                </div>
-              ) : (
-                <p className="text-sm text-[#7A6F64]">
-                  Klik salah satu kartu rekomendasi di bawah untuk melihat detail
-                  alamat, catatan suasana, dan titik lokasinya di peta.
-                </p>
-              )}
-            </div>
-          </div>
-        )}
       </div>
 
       {/* Bagian Rekomendasi Card Tempat Tenang */}
-      <h2 className="font-serif text-3xl text-[#2C241E] mb-6">Rekomendasi</h2>
+      <h2 className="font-serif text-3xl text-[#2C241E] mb-6">
+        {showFavoritesOnly ? 'Tempat Tenang Favoritmu' : 'Rekomendasi'}
+      </h2>
 
-      {!hasChosenLocation ? (
+      {!hasActiveView ? (
         <div className="p-10 md:p-14 rounded-3xl bg-[#F4EFE6] border border-[#E5DEC9] text-center">
           <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-[#E7DEC8] text-[#B64918]">
             <MapPin className="w-6 h-6" />
@@ -346,27 +518,34 @@ export default function TempatTenangContent() {
           {[1, 2, 3, 4].map((n) => (
             <div
               key={n}
-              className="h-44 rounded-2xl bg-[#EFEAE0] animate-pulse"
+              className="h-72 rounded-2xl bg-[#EFEAE0] animate-pulse"
             />
           ))}
         </div>
       ) : filteredPlaces.length === 0 ? (
         <div className="p-10 rounded-3xl bg-[#F4EFE6] border border-[#E5DEC9] text-center">
           <p className="font-serif text-xl text-[#2C241E]">
-            {selectedCity === 'gps_current' && detectedRegionLabel
+            {showFavoritesOnly
+              ? 'Belum ada tempat tenang yang disimpan ke favorit'
+              : selectedCity === 'gps_current' && detectedRegionLabel
               ? `Belum ada data tempat tenang untuk wilayah ${detectedRegionLabel}`
               : 'Belum ada data tempat tenang di wilayah yang dipilih'}
           </p>
           <p className="text-sm text-[#5C534A] mt-2 max-w-md mx-auto">
-            Saat ini rekomendasi tempat tenang pada database kami belum mencakup
-            area tersebut. Kamu bisa memilih Kota/Kabupaten lain yang tersedia.
+            {showFavoritesOnly
+              ? 'Klik ikon hati pada kartu tempat tenang atau tombol "Simpan ke favorit" di halaman detail untuk menyimpannya di sini.'
+              : 'Saat ini rekomendasi tempat tenang pada database kami belum mencakup area tersebut. Kamu bisa memilih Kota/Kabupaten lain yang tersedia.'}
           </p>
           <button
             type="button"
             onClick={() => {
+              setShowFavoritesOnly(false);
               setSelectedCity('all');
-              setUserCoords(null);
-              setDetectedRegionLabel(null);
+              saveSessionLocation({
+                selectedCity: 'all',
+                userCoords,
+                detectedRegionLabel: null,
+              });
             }}
             className="mt-4 inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#2C241E] text-white text-xs font-medium hover:bg-[#49372C] cursor-pointer"
           >
@@ -379,8 +558,9 @@ export default function TempatTenangContent() {
             <QuietPlaceCard
               key={place.id}
               place={place}
-              isSelected={selectedPlace?.id === place.id}
-              onSelect={(item) => setSelectedPlace(item)}
+              isFavorited={favoriteIds.includes(place.id)}
+              onToggleFavorite={handleToggleFavorite}
+              onSelect={handleOpenPlaceDetail}
             />
           ))}
         </div>

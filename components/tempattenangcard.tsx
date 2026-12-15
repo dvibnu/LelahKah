@@ -3,6 +3,9 @@
 import React from 'react';
 import { MapPin, Ticket, Volume2, Star, Heart, ArrowRight } from 'lucide-react';
 
+export const DEFAULT_QUIET_PLACE_IMAGE =
+  'https://images.unsplash.com/photo-1554118811-1e0d58224f24?auto=format&fit=crop&w=1200&q=80';
+
 export interface QuietPlaceReviewSummary {
   calm_rating: number;
   crowd_level: string | null;
@@ -19,6 +22,7 @@ export interface QuietPlaceItem {
   lng: number | null;
   phone: string | null;
   website_url: string | null;
+  image_url?: string | null;
   quiet_places: {
     place_category: string;
     noise_level: string | null;
@@ -45,8 +49,8 @@ export function QuietPlaceCard({
   onToggleFavorite,
 }: QuietPlaceCardProps) {
   const details = place.quiet_places;
+  const coverImage = place.image_url?.trim() || DEFAULT_QUIET_PLACE_IMAGE;
 
-  // Hitung rata-rata calm_rating dari review yang approved
   const approvedReviews = (details.quiet_place_reviews || []).filter(
     (r) => r.moderation_status === 'approved'
   );
@@ -61,119 +65,108 @@ export function QuietPlaceCard({
   return (
     <div
       onClick={() => onSelect(place)}
-      className={`group relative cursor-pointer rounded-2xl p-6 transition-all duration-300 border ${
+      className={`group relative cursor-pointer rounded-2xl overflow-hidden transition-all duration-300 border flex flex-col justify-between ${
         isSelected
           ? 'bg-gradient-to-r from-[#C88446] to-[#B64918] text-white border-transparent shadow-lg'
           : 'bg-[#F4EFE6] hover:bg-gradient-to-r hover:from-[#C88446] hover:to-[#B64918] text-[#2C241E] hover:text-white border-[#E5DEC9] shadow-sm hover:shadow-lg'
       }`}
     >
-      {/* Baris 1: Kategori Tempat, Tingkat Kebisingan & Tombol Favorit */}
-      <div className="flex items-start justify-between gap-2 mb-3">
-        <div className="flex flex-wrap items-center gap-1.5">
-          {/* place_category */}
-          <span
-            className={`text-xs font-medium px-2.5 py-0.5 rounded-full transition-colors ${
-              isSelected
-                ? 'bg-white/20 text-white'
-                : 'bg-[#E7DEC8] text-[#6B4E35] group-hover:bg-white/20 group-hover:text-white'
-            }`}
-          >
-            {details.place_category}
-          </span>
+      <div>
+        {/* Foto Tempat Tenang */}
+        <div className="relative h-48 w-full overflow-hidden bg-[#E5DEC9]">
+          <img
+            src={coverImage}
+            alt={place.name}
+            className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+          />
+          <div className="absolute inset-0 bg-gradient-to-t from-black/45 via-transparent to-transparent" />
 
-          {/* noise_level */}
-          {details.noise_level && (
-            <span
-              className={`inline-flex items-center gap-1 text-xs font-medium px-2.5 py-0.5 rounded-full transition-colors ${
-                isSelected
-                  ? 'bg-white/20 text-white'
-                  : 'bg-[#EAE3D5] text-[#5A4D41] group-hover:bg-white/20 group-hover:text-white'
-              }`}
-            >
-              <Volume2 className="w-3.5 h-3.5" />
-              {details.noise_level}
-            </span>
-          )}
+          {/* Badges di atas foto */}
+          <div className="absolute top-3 left-3 right-3 flex items-start justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-xs font-medium px-2.5 py-1 rounded-full bg-[#FAF7F2]/95 text-[#6B4E35] shadow-xs">
+                {details.place_category}
+              </span>
 
-          {/* Rata-rata calm_rating */}
-          {avgRating && (
-            <span
-              className={`inline-flex items-center gap-1 text-xs font-medium px-2.5 py-0.5 rounded-full transition-colors ${
-                isSelected
-                  ? 'bg-amber-400/30 text-white'
-                  : 'bg-amber-100 text-amber-800 group-hover:bg-white/20 group-hover:text-white'
-              }`}
-            >
-              <Star className="w-3.5 h-3.5 fill-current" />
-              {avgRating} ({approvedReviews.length})
-            </span>
-          )}
+              {details.noise_level && (
+                <span className="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1 rounded-full bg-[#EAE3D5]/95 text-[#5A4D41] shadow-xs">
+                  <Volume2 className="w-3.5 h-3.5" />
+                  {details.noise_level}
+                </span>
+              )}
+
+              {avgRating && (
+                <span className="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1 rounded-full bg-amber-100/95 text-amber-800 shadow-xs">
+                  <Star className="w-3.5 h-3.5 fill-current" />
+                  {avgRating} ({approvedReviews.length})
+                </span>
+              )}
+            </div>
+
+            {onToggleFavorite && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onToggleFavorite(place.id);
+                }}
+                aria-label="Simpan tempat tenang favorit"
+                className="p-2 rounded-full bg-white/90 hover:bg-white text-[#8C6D53] shadow-xs transition-colors cursor-pointer"
+              >
+                <Heart
+                  className={`w-4 h-4 ${
+                    isFavorited ? 'fill-current text-rose-500' : ''
+                  }`}
+                />
+              </button>
+            )}
+          </div>
         </div>
 
-        {/* Tombol Favorites */}
-        {onToggleFavorite && (
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onToggleFavorite(place.id);
-            }}
-            aria-label="Simpan tempat tenang favorit"
-            className={`p-1.5 rounded-full transition-colors ${
+        {/* Konten Card */}
+        <div className="p-6 pb-4">
+          <div className="flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-2 mb-2.5">
+            <h3
+              className={`font-serif text-2xl tracking-tight leading-snug transition-colors ${
+                isSelected
+                  ? 'text-white'
+                  : 'text-[#B64918] group-hover:text-white'
+              }`}
+            >
+              {place.name}
+            </h3>
+
+            <div
+              className={`flex items-center gap-1.5 text-xs shrink-0 transition-colors ${
+                isSelected
+                  ? 'text-white/90'
+                  : 'text-[#5C534A] group-hover:text-white/90'
+              }`}
+            >
+              <MapPin className="w-3.5 h-3.5 shrink-0" />
+              <span>
+                {place.district ? `${place.district}, ` : ''}
+                {place.city}
+              </span>
+            </div>
+          </div>
+
+          <p
+            className={`text-xs leading-relaxed line-clamp-2 transition-colors ${
               isSelected
-                ? 'hover:bg-white/20 text-white'
-                : 'hover:bg-black/5 text-[#8C6D53] group-hover:text-white'
+                ? 'text-white/90'
+                : 'text-[#5C534A] group-hover:text-white/90'
             }`}
           >
-            <Heart
-              className={`w-4 h-4 ${
-                isFavorited ? 'fill-current text-rose-500 group-hover:text-white' : ''
-              }`}
-            />
-          </button>
-        )}
-      </div>
-
-      {/* Baris 2: Nama Tempat & Lokasi */}
-      <div className="flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-2 mb-2.5">
-        <h3
-          className={`font-serif text-2xl tracking-tight leading-snug transition-colors ${
-            isSelected ? 'text-white' : 'text-[#B64918] group-hover:text-white'
-          }`}
-        >
-          {place.name}
-        </h3>
-
-        <div
-          className={`flex items-center gap-1.5 text-xs shrink-0 transition-colors ${
-            isSelected
-              ? 'text-white/90'
-              : 'text-[#5C534A] group-hover:text-white/90'
-          }`}
-        >
-          <MapPin className="w-3.5 h-3.5 shrink-0" />
-          <span>
-            {place.district ? `${place.district}, ` : ''}
-            {place.city}
-          </span>
+            {details.ambiance ||
+              'Ruang tenang untuk beristirahat sejenak, menenangkan pikiran, dan melepas penat.'}
+          </p>
         </div>
       </div>
 
-      {/* Baris 3: Deskripsi Suasana (ambiance) */}
-      <p
-        className={`text-xs leading-relaxed line-clamp-2 mb-4 transition-colors ${
-          isSelected
-            ? 'text-white/90'
-            : 'text-[#5C534A] group-hover:text-white/90'
-        }`}
-      >
-        {details.ambiance ||
-          'Ruang tenang untuk beristirahat sejenak, menenangkan pikiran, dan melepas penat.'}
-      </p>
-
-      {/* Baris 4: Biaya Masuk (entry_fee_type) & CTA */}
+      {/* Footer Card */}
       <div
-        className={`pt-3 border-t flex items-center justify-between gap-4 transition-colors ${
+        className={`mx-6 mb-6 pt-3 border-t flex items-center justify-between gap-4 transition-colors ${
           isSelected
             ? 'border-white/20'
             : 'border-[#E5DEC9] group-hover:border-white/20'
