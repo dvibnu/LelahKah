@@ -1055,7 +1055,7 @@ export default function Cerita() {
                         >
                           <Trash2
                             size={18}
-                            className="max-[519px]:!h-3 max-[519px]:!w-4"
+                            className="max-[519px]:!h-4 max-[519px]:!w-5"
                           />
                         </button>
                       </div>
