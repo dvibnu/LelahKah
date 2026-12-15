@@ -83,6 +83,11 @@ export default function KlinikPageContent() {
   const [locating, setLocating] = useState<boolean>(false);
   const [locationError, setLocationError] = useState<string | null>(null);
 
+  // State Pencarian dari tombol "Telusuri Klinik"
+  const [isSearchOpen, setIsSearchOpen] = useState<boolean>(false);
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
   const [onlyBpjs, setOnlyBpjs] = useState<boolean>(false);
   const [onlyEmergency, setOnlyEmergency] = useState<boolean>(false);
   const [activeClinicModal, setActiveClinicModal] = useState<ClinicItem | null>(
@@ -168,7 +173,31 @@ export default function KlinikPageContent() {
     );
   };
 
-  const hasChosenLocation = selectedCity !== '';
+  const trimmedQuery = searchQuery.trim().toLowerCase();
+  const hasActiveSearch = trimmedQuery.length > 0;
+  const hasChosenLocation = selectedCity !== '' || hasActiveSearch;
+
+  const matchesSearchQuery = (c: ClinicItem) => {
+    if (!trimmedQuery) return true;
+
+    const servicesText = (c.clinics?.clinic_service_offerings || [])
+      .map((o) => o.service_catalog?.name || '')
+      .join(' ');
+
+    const searchableText = [
+      c.name,
+      c.address,
+      c.district,
+      extractCityOrRegency(c),
+      c.clinics?.facility_type,
+      servicesText,
+    ]
+      .filter(Boolean)
+      .join(' ')
+      .toLowerCase();
+
+    return searchableText.includes(trimmedQuery);
+  };
 
   const filteredClinics = useMemo(() => {
     if (!hasChosenLocation) return [];
@@ -185,6 +214,7 @@ export default function KlinikPageContent() {
             c.lng
           );
           if (dist > MAX_NEARBY_KM) return false;
+          if (!matchesSearchQuery(c)) return false;
           if (onlyBpjs && !c.clinics.bpjs_accepted) return false;
           if (onlyEmergency && !c.clinics.emergency_available) return false;
           return true;
@@ -196,11 +226,16 @@ export default function KlinikPageContent() {
         );
     }
 
-    // Mode Pilihan Manual per Kota / Kabupaten
+    // Mode Pilihan Manual per Kota / Kabupaten atau Pencarian Langsung
     return clinics.filter((c) => {
-      if (selectedCity !== 'all' && extractCityOrRegency(c) !== selectedCity) {
+      if (
+        selectedCity &&
+        selectedCity !== 'all' &&
+        extractCityOrRegency(c) !== selectedCity
+      ) {
         return false;
       }
+      if (!matchesSearchQuery(c)) return false;
       if (onlyBpjs && !c.clinics.bpjs_accepted) return false;
       if (onlyEmergency && !c.clinics.emergency_available) return false;
       return true;
@@ -210,12 +245,25 @@ export default function KlinikPageContent() {
     hasChosenLocation,
     selectedCity,
     userCoords,
+    trimmedQuery,
     onlyBpjs,
     onlyEmergency,
   ]);
 
   const scrollToClinics = () => {
     listSectionRef.current?.scrollIntoView({ behavior: 'smooth' });
+  };
+
+  const handleOpenSearch = () => {
+    setIsSearchOpen(true);
+    setTimeout(() => {
+      searchInputRef.current?.focus();
+    }, 30);
+  };
+
+  const handleCloseSearch = () => {
+    setSearchQuery('');
+    setIsSearchOpen(false);
   };
 
   return (
@@ -240,14 +288,54 @@ export default function KlinikPageContent() {
               psikiater, dan fasilitas kesehatan mental terpercaya di sekitarmu.
             </p>
 
-            <button
-              type="button"
-              onClick={scrollToClinics}
-              className="mt-6 inline-flex items-center gap-2.5 px-5 py-2.5 rounded-full bg-[#1F1A17] hover:bg-[#B64918] text-white text-sm font-medium transition-colors shadow-md cursor-pointer"
-            >
-              <Search className="w-4 h-4" />
-              Telusuri Klinik
-            </button>
+            {/* Tombol awal tetap sama persis; berubah jadi input search saat diklik */}
+            {!isSearchOpen ? (
+              <button
+                type="button"
+                onClick={handleOpenSearch}
+                className="mt-6 inline-flex items-center gap-2.5 px-5 py-2.5 rounded-full bg-[#1F1A17] hover:bg-[#B64918] text-white text-sm font-medium transition-colors shadow-md cursor-pointer"
+              >
+                <Search className="w-4 h-4" />
+                Telusuri Klinik
+              </button>
+            ) : (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  scrollToClinics();
+                }}
+                className="mt-6 flex items-center gap-2 w-full max-w-md px-4 py-2 rounded-full bg-[#1F1A17]/95 border border-white/25 text-white shadow-lg backdrop-blur-sm transition-all"
+              >
+                <button
+                  type="submit"
+                  aria-label="Cari klinik"
+                  className="text-white/75 hover:text-white cursor-pointer shrink-0"
+                >
+                  <Search className="w-4 h-4" />
+                </button>
+                <input
+                  ref={searchInputRef}
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') {
+                      handleCloseSearch();
+                    }
+                  }}
+                  placeholder="Cari nama klinik, kota, atau layanan..."
+                  className="w-full bg-transparent text-sm text-white placeholder:text-white/55 focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={handleCloseSearch}
+                  aria-label="Tutup pencarian"
+                  className="p-1 rounded-full hover:bg-white/15 text-white/75 hover:text-white cursor-pointer shrink-0"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </form>
+            )}
           </div>
 
           <div className="relative z-10 ml-auto">
@@ -277,7 +365,9 @@ export default function KlinikPageContent() {
               Klinik Terdekat
             </h2>
             <p className="text-sm text-[#5C534A] mt-1">
-              {selectedCity === 'gps_current' && detectedRegionLabel
+              {hasActiveSearch
+                ? `Menampilkan ${filteredClinics.length} hasil pencarian untuk "${searchQuery.trim()}"`
+                : selectedCity === 'gps_current' && detectedRegionLabel
                 ? `Menampilkan layanan klinik di sekitar ${detectedRegionLabel}`
                 : 'Pilih Kota/Kabupaten atau deteksi lokasimu saat ini untuk mencari layanan di sekitarmu.'}
             </p>
@@ -401,18 +491,22 @@ export default function KlinikPageContent() {
         ) : filteredClinics.length === 0 ? (
           <div className="p-10 rounded-3xl bg-[#F4EFE6] border border-[#E5DEC9] text-center">
             <p className="font-serif text-xl text-[#2C241E]">
-              {selectedCity === 'gps_current' && detectedRegionLabel
+              {hasActiveSearch
+                ? `Klinik dengan kata kunci "${searchQuery.trim()}" tidak ditemukan`
+                : selectedCity === 'gps_current' && detectedRegionLabel
                 ? `Belum ada data klinik untuk wilayah ${detectedRegionLabel}`
                 : 'Belum ada data klinik di wilayah yang dipilih'}
             </p>
             <p className="text-sm text-[#5C534A] mt-2 max-w-md mx-auto">
-              Saat ini layanan klinik pada database kami belum mencakup area
-              tersebut. Kamu bisa memilih Kota/Kabupaten lain yang tersedia di
-              daftar pilihan.
+              {hasActiveSearch
+                ? 'Coba periksa ejaan kata kunci atau tampilkan semua klinik yang tersedia.'
+                : 'Saat ini layanan klinik pada database kami belum mencakup area tersebut. Kamu bisa memilih Kota/Kabupaten lain yang tersedia di daftar pilihan.'}
             </p>
             <button
               type="button"
               onClick={() => {
+                setSearchQuery('');
+                setIsSearchOpen(false);
                 setSelectedCity('all');
                 setUserCoords(null);
                 setDetectedRegionLabel(null);
