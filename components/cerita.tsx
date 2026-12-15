@@ -1032,14 +1032,15 @@ export default function Cerita() {
                               ? 'Lepas sematan'
                               : 'Sematkan ke paling atas'
                           }
-                          className={`inline-flex h-7 w-7 items-center justify-center rounded-full transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 ${
+                          className={`inline-flex h-8 w-8 max-[519px]:h-9 max-[519px]:w-9 items-center justify-center rounded-full transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 ${
                             isPinned
                               ? 'bg-white text-[#2A1D18] hover:bg-[#F4EBDD]'
                               : 'bg-black/15 text-white hover:bg-black/30'
                           }`}
                         >
                           <Pin
-                            size={13}
+                            size={18}
+                            className="max-[519px]:!h-4 max-[519px]:!w-5"
                             fill={isPinned ? 'currentColor' : 'none'}
                           />
                         </button>
@@ -1050,9 +1051,12 @@ export default function Cerita() {
                           disabled={pinningNoteId !== null}
                           aria-label="Hapus catatan"
                           title="Hapus catatan"
-                          className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-black/15 text-white transition-colors hover:bg-[#9E3223] disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 cursor-pointer"
+                          className="inline-flex h-8 w-8 max-[519px]:h-9 max-[519px]:w-9 items-center justify-center rounded-full bg-black/15 text-white transition-colors hover:bg-[#9E3223] disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 cursor-pointer"
                         >
-                          <Trash2 size={13} />
+                          <Trash2
+                            size={18}
+                            className="max-[519px]:!h-3 max-[519px]:!w-4"
+                          />
                         </button>
                       </div>
 
