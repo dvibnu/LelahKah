@@ -8,7 +8,7 @@
  */
 
 /** Batas token keluaran (termasuk token reasoning model). */
-export const MAX_INSIGHT_TOKENS = 300;
+export const MAX_INSIGHT_TOKENS = 700;
 
 /**
  * Arahan agar model menutup jawaban sebelum kehabisan token,
@@ -16,7 +16,7 @@ export const MAX_INSIGHT_TOKENS = 300;
  */
 export const INSIGHT_BREVITY_GUIDE = [
   'Batas panjang jawaban (WAJIB):',
-  '- Jawab 4-5 kalimat pendek, sekitar 80-100 kata.',
+  '- Jawab 10-20 kalimat bermakna.',
   '- Tanpa daftar berbutir, tanpa judul, dan tanpa basa-basi pembuka.',
   '- Setiap kalimat harus selesai dan utuh; jangan menggantung.',
   '- Jika ruang jawaban hampir habis, tutup dengan satu kalimat utuh',
