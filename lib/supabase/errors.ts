@@ -19,6 +19,11 @@ export function getNoteSaveErrorMessage(
     return 'Tabel "private_notes" belum tersedia di database';
   }
 
+  // Kolom baru belum ada (migrasi risiko belum dijalankan).
+  if (error.code === 'PGRST204') {
+    return 'Kolom risiko pada tabel "private_notes" belum tersedia. Jalankan migrasi database terlebih dahulu.';
+  }
+
   // RLS / hak akses.
   if (error.code === '42501') {
     return 'Akses ditolak. Pastikan kamu sudah login dan policy RLS tabel "notes" sudah benar.';
