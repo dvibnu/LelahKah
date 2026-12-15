@@ -222,7 +222,7 @@ export default function KlinikPageContent() {
     <>
       <Navbar />
 
-      <div className="w-full max-w-[1440px] mx-auto px-6 md:px-12 lg:px-16">
+      <div className="w-full max-w-[1440px] mx-auto px-6 md:px-12 lg:px-16 py-5">
         {/* 1. HERO BANNER */}
         <div className="relative rounded-3xl overflow-hidden min-h-[360px] md:min-h-[420px] flex items-end p-8 md:p-12 shadow-md bg-[#3B2B20]">
           <div
@@ -270,7 +270,7 @@ export default function KlinikPageContent() {
         {/* 2. HEADER SECTION & PILIH LOKASI */}
         <div
           ref={listSectionRef}
-          className="mt-12 mb-6 flex flex-col md:flex-row md:items-end justify-between gap-4"
+          className="mt-12 mb-6 flex flex-col md:flex-row md:items-end justify-between gap-4 scroll-mt-20 md:scroll-mt-24"
         >
           <div>
             <h2 className="font-serif text-3xl md:text-4xl text-[#2C241E]">

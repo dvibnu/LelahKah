@@ -417,7 +417,7 @@ export default function Cerita() {
           </div>
         </main>
       ) : (
-        <main className="w-full max-w-[1440px] mx-auto px-6 md:px-12 lg:px-16">
+        <main className="w-full max-w-[1440px] mx-auto px-6 md:px-12 lg:px-16 py-5">
           {/* HERO SECTION */}
           <section
             className="relative w-full h-[284px] overflow-hidden rounded-xl shadow-lg bg-cover bg-center"

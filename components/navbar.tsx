@@ -3,22 +3,39 @@
 import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { ChevronDown, LogOut, User } from 'lucide-react';
+import { ChevronDown, LogOut, Menu, User, X } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
+
+const NAV_LINKS = [
+  { href: '/', label: 'Beranda' },
+  { href: '/cerita', label: 'Cerita' },
+  { href: '/klinik', label: 'Klinik' },
+  { href: '/tempattenang', label: 'Tempat Tenang' },
+] as const;
+
+const focusRing =
+  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B65E2B] focus-visible:ring-offset-2 focus-visible:ring-offset-[#F7F2EA]';
 
 export default function Navbar() {
   const pathname = usePathname();
   const router = useRouter();
-  const dropdownRef = useRef<HTMLDivElement>(null);
+  const headerRef = useRef<HTMLElement>(null);
 
   const [username, setUsername] = useState<string | null>(null);
-  const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [isLoadingAuth, setIsLoadingAuth] = useState(true);
 
-  const isHome = pathname === '/';
-  const isCerita = pathname === '/cerita';
-  const isKlinik = pathname === '/klinik';
-  const isTempatTenang = pathname === '/tempattenang';
+  // Menu disimpan bersama pathname-nya, sehingga otomatis tertutup saat
+  // pengguna pindah halaman tanpa perlu setState di dalam useEffect.
+  const [openMenuPath, setOpenMenuPath] = useState<string | null>(null);
+  const [openDropdownPath, setOpenDropdownPath] = useState<string | null>(null);
+
+  const isMenuOpen = openMenuPath === pathname;
+  const isDropdownOpen = openDropdownPath === pathname;
+
+  const closeAll = () => {
+    setOpenDropdownPath(null);
+    setOpenMenuPath(null);
+  };
 
   useEffect(() => {
     const supabase = createClient();
@@ -66,21 +83,29 @@ export default function Navbar() {
     return () => subscription.unsubscribe();
   }, []);
 
-  // Tutup dropdown saat klik di luar
+  // Tutup saat klik di luar atau tekan Escape
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
       if (
-        dropdownRef.current &&
-        !dropdownRef.current.contains(event.target as Node)
+        headerRef.current &&
+        !headerRef.current.contains(event.target as Node)
       ) {
-        setIsDropdownOpen(false);
+        closeAll();
       }
     };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') closeAll();
+    };
     document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
   }, []);
 
   const handleAuthClick = () => {
+    closeAll();
     if (pathname !== '/login' && pathname !== '/register') {
       router.push(`/login?callbackUrl=${encodeURIComponent(pathname)}`);
     } else {
@@ -92,108 +117,188 @@ export default function Navbar() {
     const supabase = createClient();
     await supabase.auth.signOut();
     setUsername(null);
-    setIsDropdownOpen(false);
+    closeAll();
     router.push('/');
     router.refresh();
   };
 
   return (
-    <header className="mx-auto flex w-full max-w-[1440px] items-center justify-between px-6 py-5 md:px-12 md:py-6 lg:px-16">
-      {/* Logo */}
-      <Link href="/" className="flex items-center">
-        <img
-          src="/logo.png"
-          alt="Logo LelahKah"
-          className="h-7 w-auto object-contain md:h-10"
-        />
-      </Link>
-
-      {/* Navigation Links */}
-      <nav className="hidden min-[540px]:flex items-center gap-2 min-[540px]:gap-3 md:gap-10 lg:gap-12 text-[8px] md:text-xs font-medium tracking-wider uppercase text-[#5C4D46]">
+    <header
+      ref={headerRef}
+      className="sticky top-0 z-50 w-full border-b border-[#F7F2EA]/90 bg-[#F7F2EA]/90 shadow-[0_4px_12px_rgba(42,29,24,0.10)] backdrop-blur-md"
+    >
+      <div className="mx-auto flex w-full max-w-[1440px] items-center justify-between gap-3 px-4 py-3 md:px-12 md:py-4 lg:px-16">
+        {/* Logo */}
         <Link
           href="/"
-          className={`transition-colors ${
-            isHome
-              ? 'text-[#2A1D18] font-semibold border-b-2 border-[#B65E2B] pb-1'
-              : 'hover:text-[#2A1D18]'
-          }`}
+          className={`flex shrink-0 items-center rounded-md ${focusRing}`}
+          aria-label="LelahKah - Beranda"
         >
-          Beranda
+          <img
+            src="/logo.png"
+            alt="Logo LelahKah"
+            className="h-7 w-auto object-contain md:h-10"
+          />
         </Link>
-        <Link
-          href="/cerita"
-          className={`transition-colors ${
-            isCerita
-              ? 'text-[#2A1D18] font-semibold border-b-2 border-[#B65E2B] pb-1'
-              : 'hover:text-[#2A1D18]'
-          }`}
-        >
-          Cerita
-        </Link>
-        <Link
-          href="/klinik"
-          className={`transition-colors ${
-            isKlinik
-              ? 'text-[#2A1D18] font-semibold border-b-2 border-[#B65E2B] pb-1'
-              : 'hover:text-[#2A1D18]'
-          }`}
-          aria-current={isKlinik ? 'page' : undefined}
-        >
-          Klinik
-        </Link>
-        <Link
-          href="/tempattenang"
-          className={`transition-colors ${
-            isTempatTenang
-              ? 'text-[#B65E2B] font-semibold border-b-2 border-[#B65E2B] pb-1'
-              : 'hover:text-[#2A1D18]'
-          }`}
-          aria-current={isTempatTenang ? 'page' : undefined}
-        >
-          Tempat Tenang
-        </Link>
-      </nav>
 
-      {/* Auth Button / User Dropdown */}
-      {isLoadingAuth ? (
-        <div className="h-10 w-32 animate-pulse rounded-full bg-[#E6DDD0]" />
-      ) : username ? (
-        <div ref={dropdownRef} className="relative">
-          <button
-            type="button"
-            onClick={() => setIsDropdownOpen((prev) => !prev)}
-            className="inline-flex items-center gap-2 bg-[#231712] hover:bg-[#3A271F] text-[#EFEAE2] text-xs md:text-sm font-medium px-5 py-2.5 rounded-full transition-all shadow-sm cursor-pointer"
-          >
-            <User className="h-4 w-4 text-[#EF8B55]" />
-            <span className="max-w-[140px] truncate">{username}</span>
-            <ChevronDown
-              className={`h-3.5 w-3.5 transition-transform ${
-                isDropdownOpen ? 'rotate-180' : ''
-              }`}
-            />
-          </button>
+        {/* Navigation Links - Desktop */}
+        <nav
+          aria-label="Navigasi utama"
+          className="hidden min-[540px]:flex items-center gap-2 min-[540px]:gap-3 md:gap-10 lg:gap-12 text-[10px] md:text-xs font-medium tracking-wider uppercase text-[#5C4D46]"
+        >
+          {NAV_LINKS.map((link) => {
+            const isActive = pathname === link.href;
+            return (
+              <Link
+                key={link.href}
+                href={link.href}
+                aria-current={isActive ? 'page' : undefined}
+                className={`whitespace-nowrap rounded-sm transition-colors ${focusRing} ${
+                  isActive
+                    ? 'text-[#2A1D18] font-semibold border-b-2 border-[#B65E2B] pb-1'
+                    : 'hover:text-[#2A1D18]'
+                }`}
+              >
+                {link.label}
+              </Link>
+            );
+          })}
+        </nav>
 
-          {isDropdownOpen && (
-            <div className="absolute right-0 z-50 mt-2 w-40 rounded-2xl border border-[#E5DEC9] bg-[#FDFBF8] p-1.5 shadow-lg">
+        {/* Auth + Mobile Menu Toggle */}
+        <div className="flex items-center gap-2">
+          {isLoadingAuth ? (
+            <div className="hidden h-9 w-20 animate-pulse rounded-full bg-[#E6DDD0] min-[540px]:block sm:h-10 sm:w-32" />
+          ) : username ? (
+            <div className="relative">
               <button
                 type="button"
-                onClick={handleLogout}
-                className="flex w-full items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-left text-xs font-medium text-[#9E3223] transition-colors hover:bg-[#FCEAE6] cursor-pointer"
+                onClick={() => {
+                  setOpenDropdownPath(isDropdownOpen ? null : pathname);
+                  setOpenMenuPath(null);
+                }}
+                aria-expanded={isDropdownOpen}
+                aria-haspopup="menu"
+                className={`inline-flex items-center gap-2 bg-[#231712] hover:bg-[#3A271F] text-[#EFEAE2] text-[11px] sm:text-sm font-medium px-3 py-2 sm:px-5 sm:py-2.5 rounded-full transition-all shadow-sm cursor-pointer ${focusRing}`}
               >
-                <LogOut className="h-4 w-4" />
-                Logout
+                <User className="hidden h-4 w-4 text-[#EF8B55] sm:block" />
+                <span className="max-w-[64px] truncate sm:max-w-[140px]">
+                  {username}
+                </span>
+                <ChevronDown
+                  className={`h-3.5 w-3.5 transition-transform ${
+                    isDropdownOpen ? 'rotate-180' : ''
+                  }`}
+                />
               </button>
+
+              {isDropdownOpen && (
+                <div
+                  role="menu"
+                  className="absolute right-0 z-50 mt-2 w-40 rounded-2xl border border-[#E5DEC9] bg-[#FDFBF8] p-1.5 shadow-lg"
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={handleLogout}
+                    className={`flex w-full items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-left text-xs font-medium text-[#9E3223] transition-colors hover:bg-[#FCEAE6] cursor-pointer ${focusRing}`}
+                  >
+                    <LogOut className="h-4 w-4" />
+                    Logout
+                  </button>
+                </div>
+              )}
             </div>
+          ) : (
+            <button
+              type="button"
+              onClick={handleAuthClick}
+              className={`hidden min-[540px]:inline-flex items-center justify-center bg-[#231712] hover:bg-[#3A271F] text-[#EFEAE2] text-xs md:text-sm font-medium px-7 py-3 rounded-full transition-all shadow-sm cursor-pointer whitespace-nowrap ${focusRing}`}
+            >
+              <span className="sm:hidden">Masuk</span>
+              <span className="hidden sm:inline">Daftar / Masuk</span>
+            </button>
           )}
+
+          {/* Hamburger - hanya di bawah 540px */}
+          <button
+            type="button"
+            onClick={() => {
+              setOpenMenuPath(isMenuOpen ? null : pathname);
+              setOpenDropdownPath(null);
+            }}
+            aria-expanded={isMenuOpen}
+            aria-controls="mobile-nav"
+            aria-label={isMenuOpen ? 'Tutup menu' : 'Buka menu'}
+            className={`min-[540px]:hidden inline-flex h-10 w-10 items-center justify-center rounded-full text-[#2A1D18] transition-colors hover:text-[#B65E2B] cursor-pointer ${focusRing}`}
+          >
+            {isMenuOpen ? (
+              <X className="h-5 w-5" />
+            ) : (
+              <Menu className="h-5 w-5" />
+            )}
+          </button>
         </div>
-      ) : (
-        <button
-          type="button"
-          onClick={handleAuthClick}
-          className="bg-[#231712] hover:bg-[#3A271F] text-[#EFEAE2] text-xs md:text-sm font-medium px-7 py-3 rounded-full transition-all shadow-sm cursor-pointer"
+      </div>
+
+      {/* Mobile Navigation Panel */}
+      {isMenuOpen && (
+        <nav
+          id="mobile-nav"
+          aria-label="Navigasi utama (mobile)"
+          className="min-[540px]:hidden absolute inset-x-0 top-full border-b border-[#E5DEC9] bg-[#F7F2EA] px-4 pb-4 pt-2 shadow-lg"
         >
-          Daftar / Masuk
-        </button>
+          <ul className="flex flex-col">
+            {NAV_LINKS.map((link) => {
+              const isActive = pathname === link.href;
+              return (
+                <li key={link.href}>
+                  <Link
+                    href={link.href}
+                    onClick={() => setOpenMenuPath(null)}
+                    aria-current={isActive ? 'page' : undefined}
+                    className={`flex min-h-[44px] items-center rounded-xl px-3 text-sm font-medium transition-colors ${focusRing} ${
+                      isActive
+                        ? 'bg-[#F4EBDD] text-[#2A1D18] font-semibold'
+                        : 'text-[#5C4D46] hover:bg-[#F4EBDD] hover:text-[#2A1D18]'
+                    }`}
+                  >
+                    {link.label}
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+
+          <div className="mt-2 border-t border-[#E5DEC9] pt-3">
+            {isLoadingAuth ? (
+              <div className="h-11 w-full animate-pulse rounded-xl bg-[#E6DDD0]" />
+            ) : username ? (
+              <div className="flex items-center justify-between gap-3">
+                <span className="flex min-w-0 items-center gap-2 text-sm font-medium text-[#2A1D18]">
+                  <User className="h-4 w-4 shrink-0 text-[#B65E2B]" />
+                  <span className="truncate">{username}</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  className={`inline-flex min-h-[44px] shrink-0 items-center gap-2 rounded-xl px-3 text-sm font-medium text-[#9E3223] transition-colors hover:bg-[#FCEAE6] cursor-pointer ${focusRing}`}
+                >
+                  <LogOut className="h-4 w-4" />
+                  Logout
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={handleAuthClick}
+                className={`w-full min-h-[44px] rounded-xl bg-[#231712] px-4 text-sm font-medium text-[#EFEAE2] transition-colors hover:bg-[#3A271F] cursor-pointer ${focusRing}`}
+              >
+                Daftar / Masuk
+              </button>
+            )}
+          </div>
+        </nav>
       )}
     </header>
   );

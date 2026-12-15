@@ -327,12 +327,12 @@ export default function Home() {
   }, []);
 
   return (
-    <div className="min-h-screen bg-[#EFEAE2] text-[#2A1D18] selection:bg-[#D59B52]/30 overflow-x-hidden font-sans">
+    <div className="min-h-screen bg-[#EFEAE2] text-[#2A1D18] selection:bg-[#D59B52]/30 overflow-x-clip font-sans">
      {/* ================= NAVBAR ================= */}
         <Navbar />
 
       {/* ================= HERO SECTION ================= */}
-      <section className="w-full max-w-[1440px] mx-auto px-6 md:px-12 lg:px-16 mt-2">
+      <section className="w-full max-w-[1440px] mx-auto px-6 md:px-12 lg:px-16 mt-2 py-5">
         <motion.div
           initial={{ opacity: 0, y: 16 }}
           animate={{ opacity: 1, y: 0 }}
