@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { LocateFixed } from 'lucide-react';
@@ -15,6 +15,12 @@ interface QuietPlacesMapProps {
   onSelectPlace: (place: QuietPlaceItem) => void;
   onRequestLocate?: () => void;
 }
+
+// Layar kecil atau perangkat sentuh memakai interaksi ketuk-sekali untuk
+// membuka popup, lalu ketuk-dua-kali untuk membuka detail tempat.
+const COMPACT_MAP_MEDIA_QUERY =
+  '(max-width: 767px), (hover: none) and (pointer: coarse)';
+const SINGLE_TAP_POPUP_DELAY_MS = 250;
 
 function getDistanceKm(
   lat1: number,
@@ -55,10 +61,25 @@ export default function QuietPlacesMap({
   const userMarkerRef = useRef<L.Marker | null>(null);
   const hasFittedInitialBoundsRef = useRef<boolean>(false);
   const onSelectRef = useRef(onSelectPlace);
+  const [isCompactViewport, setIsCompactViewport] = useState(
+    () =>
+      typeof window !== 'undefined' &&
+      window.matchMedia(COMPACT_MAP_MEDIA_QUERY).matches
+  );
 
   useEffect(() => {
     onSelectRef.current = onSelectPlace;
   }, [onSelectPlace]);
+
+  useEffect(() => {
+    const mediaQuery = window.matchMedia(COMPACT_MAP_MEDIA_QUERY);
+    const updateViewport = () => setIsCompactViewport(mediaQuery.matches);
+
+    updateViewport();
+    mediaQuery.addEventListener('change', updateViewport);
+
+    return () => mediaQuery.removeEventListener('change', updateViewport);
+  }, []);
 
   // Inisialisasi peta Leaflet sekali saat mount
   useEffect(() => {
@@ -98,6 +119,14 @@ export default function QuietPlacesMap({
     const map = mapInstanceRef.current;
     const layerGroup = markersLayerRef.current;
     if (!map || !layerGroup) return;
+
+    let pendingSingleTapPopup: ReturnType<typeof setTimeout> | null = null;
+    const clearPendingSingleTapPopup = () => {
+      if (pendingSingleTapPopup) {
+        clearTimeout(pendingSingleTapPopup);
+        pendingSingleTapPopup = null;
+      }
+    };
 
     layerGroup.clearLayers();
     userMarkerRef.current = null;
@@ -188,9 +217,12 @@ export default function QuietPlacesMap({
             place.lng
           ).toFixed(1)} km darimu`
         : escapeHtml(place.city);
+      const detailHint = isCompactViewport
+        ? 'Ketuk dua kali untuk detail'
+        : 'Klik untuk detail';
 
       const popupHtml = `
-        <div style="width:230px;font-family:system-ui,-apple-system,sans-serif;overflow:hidden;border-radius:12px;background:#FAF7F2;color:#2C241E;">
+        <div style="width:${isCompactViewport ? 280 : 230}px;max-width:calc(100vw - 50px);font-family:system-ui,-apple-system,sans-serif;overflow:hidden;border-radius:12px;background:#FAF7F2;color:#2C241E;">
           <div style="position:relative;height:96px;width:100%;background:#E5DEC9;">
             <img src="${escapeHtml(coverImage)}" alt="${escapeHtml(
         place.name
@@ -208,7 +240,7 @@ export default function QuietPlacesMap({
             </div>
             <div style="display:flex;align-items:center;justify-content:space-between;padding-top:6px;border-top:1px solid #E5DEC9;font-size:11px;">
               <span style="font-weight:600;color:#2C241E;">${distanceLabel}</span>
-              <span style="font-weight:600;color:#B64918;">Klik untuk detail</span>
+              <span style="font-weight:600;color:#B64918;">${detailHint}</span>
             </div>
           </div>
         </div>
@@ -220,9 +252,32 @@ export default function QuietPlacesMap({
         className: 'quiet-place-hover-popup',
       });
 
-      marker.on('mouseover', () => marker.openPopup());
-      marker.on('mouseout', () => marker.closePopup());
-      marker.on('click', () => onSelectRef.current(place));
+      marker.on('mouseover', () => {
+        if (!isCompactViewport) marker.openPopup();
+      });
+      marker.on('mouseout', () => {
+        if (!isCompactViewport) marker.closePopup();
+      });
+      marker.on('click', () => {
+        if (!isCompactViewport) {
+          onSelectRef.current(place);
+          return;
+        }
+
+        // Tunda popup agar ketukan kedua tetap mengenai marker yang sama.
+        clearPendingSingleTapPopup();
+        pendingSingleTapPopup = setTimeout(() => {
+          pendingSingleTapPopup = null;
+          marker.openPopup();
+        }, SINGLE_TAP_POPUP_DELAY_MS);
+      });
+      marker.on('dblclick', (event) => {
+        if (!isCompactViewport) return;
+
+        clearPendingSingleTapPopup();
+        L.DomEvent.stop(event.originalEvent);
+        onSelectRef.current(place);
+      });
 
       marker.addTo(layerGroup);
       boundsPoints.push([place.lat, place.lng]);
@@ -239,7 +294,9 @@ export default function QuietPlacesMap({
     } else if (!hasFittedInitialBoundsRef.current) {
       map.setView([-6.9933, 110.4203], 12);
     }
-  }, [places, userCoords]);
+
+    return clearPendingSingleTapPopup;
+  }, [places, userCoords, isCompactViewport]);
 
   const handleFocusUserLocation = () => {
     const map = mapInstanceRef.current;

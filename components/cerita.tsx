@@ -1052,7 +1052,10 @@ export default function Cerita() {
                           title="Hapus catatan"
                           className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-black/15 text-white transition-colors hover:bg-[#9E3223] disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 cursor-pointer"
                         >
-                          <Trash2 size={13} />
+                          <Trash2
+                            size={18}
+                            className="max-[519px]:!h-4 max-[519px]:!w-5"
+                          />
                         </button>
                       </div>
 
