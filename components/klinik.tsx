@@ -381,53 +381,55 @@ export default function KlinikPageContent() {
               psikiater, dan fasilitas kesehatan mental terpercaya di sekitarmu.
             </p>
 
-            {!isSearchOpen ? (
-              <button
-                type="button"
-                onClick={handleOpenSearch}
-                className="mt-6 inline-flex items-center gap-2.5 px-5 py-2.5 rounded-full bg-[#1F1A17] hover:bg-[#B64918] text-white text-sm font-medium transition-colors shadow-md cursor-pointer"
-              >
-                <Search className="w-4 h-4" />
-                Telusuri Klinik
-              </button>
-            ) : (
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  scrollToClinics();
-                }}
-                className="mt-6 flex items-center gap-2 w-full max-w-md px-4 py-2 rounded-full bg-[#1F1A17]/95 border border-white/25 text-white shadow-lg backdrop-blur-sm transition-all"
-              >
-                <button
-                  type="submit"
-                  aria-label="Cari klinik"
-                  className="text-white/75 hover:text-white cursor-pointer shrink-0"
-                >
-                  <Search className="w-4 h-4" />
-                </button>
-                <input
-                  ref={searchInputRef}
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Escape') {
-                      handleCloseSearch();
-                    }
-                  }}
-                  placeholder="Cari nama klinik, kota, atau layanan..."
-                  className="w-full bg-transparent text-sm text-white placeholder:text-white/55 focus:outline-none"
-                />
+            <div className="mt-7">
+              {!isSearchOpen ? (
                 <button
                   type="button"
-                  onClick={handleCloseSearch}
-                  aria-label="Tutup pencarian"
-                  className="p-1 rounded-full hover:bg-white/15 text-white/75 hover:text-white cursor-pointer shrink-0"
+                  onClick={handleOpenSearch}
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-white/15 hover:bg-white/25 active:bg-white/30 text-white border border-white/25 hover:border-white/40 backdrop-blur-md text-xs md:text-sm font-medium transition-all duration-200 shadow-xs cursor-pointer"
                 >
-                  <X className="w-3.5 h-3.5" />
+                  <Search className="w-4 h-4 text-white/90" />
+                  <span>Telusuri Klinik</span>
                 </button>
-              </form>
-            )}
+              ) : (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    scrollToClinics();
+                  }}
+                  className="flex items-center gap-2 w-full max-w-md px-4 py-2.5 rounded-full bg-white/15 focus-within:bg-white/25 border border-white/25 focus-within:border-white/45 text-white shadow-sm backdrop-blur-md transition-all duration-200"
+                >
+                  <button
+                    type="submit"
+                    aria-label="Cari klinik"
+                    className="text-white/85 hover:text-white cursor-pointer shrink-0"
+                  >
+                    <Search className="w-4 h-4" />
+                  </button>
+                  <input
+                    ref={searchInputRef}
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Escape') {
+                        handleCloseSearch();
+                      }
+                    }}
+                    placeholder="Cari nama klinik, kota, atau layanan..."
+                    className="w-full bg-transparent text-xs md:text-sm text-white placeholder:text-white/75 focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleCloseSearch}
+                    aria-label="Tutup pencarian"
+                    className="p-1 rounded-full hover:bg-white/15 text-white/80 hover:text-white cursor-pointer shrink-0"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </form>
+              )}
+            </div>
           </div>
 
           <div className="relative z-10 ml-auto">

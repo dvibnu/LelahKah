@@ -208,7 +208,7 @@ export default function QuietPlacesMap({
             </div>
             <div style="display:flex;align-items:center;justify-content:space-between;padding-top:6px;border-top:1px solid #E5DEC9;font-size:11px;">
               <span style="font-weight:600;color:#2C241E;">${distanceLabel}</span>
-              <span style="font-weight:600;color:#B64918;">Klik untuk detail →</span>
+              <span style="font-weight:600;color:#B64918;">Klik untuk detail</span>
             </div>
           </div>
         </div>
