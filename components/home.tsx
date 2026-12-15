@@ -7,7 +7,7 @@ import { useRouter } from 'next/navigation';
 import type { JSONContent } from '@tiptap/react';
 import Navbar from './navbar';
 import { createClient } from '@/lib/supabase/client';
-import { getNoteSaveErrorMessage } from '@/lib/supabase/errors';
+import { assessRisk } from '@/lib/safety/risk';
 import { getActiveClinics } from '@/lib/queries/klinik';
 
 interface ClinicCardDisplay {
@@ -139,11 +139,16 @@ export default function Home() {
 
   // Perbarui sapaan waktu WIB secara otomatis setiap 30 detik
   useEffect(() => {
-    setGreeting(getWibGreeting());
-    const interval = setInterval(() => {
-      setGreeting(getWibGreeting());
-    }, 30000);
-    return () => clearInterval(interval);
+    const updateGreeting = () => setGreeting(getWibGreeting());
+
+    // rAF agar render pertama tidak memicu hydration mismatch.
+    const frame = requestAnimationFrame(updateGreeting);
+    const interval = setInterval(updateGreeting, 30000);
+
+    return () => {
+      cancelAnimationFrame(frame);
+      clearInterval(interval);
+    };
   }, []);
 
   // Ambil data user login (opsional untuk sapaan) & klinik aktif dari Supabase
@@ -175,14 +180,15 @@ export default function Home() {
         if (Array.isArray(activeClinics) && activeClinics.length > 0) {
           const mapped: ClinicCardDisplay[] = activeClinics
             .slice(0, 6)
-            .map((item: any, idx: number) => {
+            .map((item, idx: number) => {
               const words = (item.name || 'Klinik Kesehatan').trim().split(' ');
               const firstWord = words[0];
               const restWords = words.slice(1).join(' ') || 'Konseling';
+              const clinic = item.clinics?.[0];
               const facilityType =
-                item.clinics?.facility_type || 'Layanan Kesehatan Mental';
+                clinic?.facility_type || 'Layanan Kesehatan Mental';
               const cityLabel = item.city ? ` di ${item.city}` : '';
-              const bpjsNote = item.clinics?.bpjs_accepted
+              const bpjsNote = clinic?.bpjs_accepted
                 ? ' Menerima layanan BPJS Kesehatan.'
                 : '';
 
@@ -253,6 +259,7 @@ export default function Home() {
 
       // Jika belum login, simpan ke localStorage agar tetap bisa langsung dipakai
       if (!user) {
+        const assessment = assessRisk(`${finalTitle}\n${newContent.trim()}`);
         const raw = localStorage.getItem(GUEST_NOTES_KEY);
         const existing = raw ? JSON.parse(raw) : [];
         const created = {
@@ -264,6 +271,12 @@ export default function Home() {
           card_color: newColor,
           created_at: now,
           updated_at: now,
+          risk_level: assessment.level,
+          risk_score: assessment.score,
+          risk_categories: assessment.categories,
+          risk_rules_version: assessment.rulesVersion,
+          risk_checked_at: now,
+          risk_acknowledged_at: null,
         };
         localStorage.setItem(
           GUEST_NOTES_KEY,
@@ -278,23 +291,26 @@ export default function Home() {
         return;
       }
 
-      // Jika sudah login, simpan ke database Supabase
-      const { error } = await supabase.from('private_notes').insert([
-        {
-          id: crypto.randomUUID(),
-          user_id: user.id,
+      // Jika sudah login, simpan lewat API agar risiko dihitung server
+      const response = await fetch('/api/notes', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
           title: finalTitle,
           content_json: contentJson,
           plain_text: newContent.trim(),
           card_color: newColor,
-          created_at: now,
-          updated_at: now,
-        },
-      ]);
+        }),
+      });
 
-      if (error) {
-        console.error('Gagal menyimpan catatan:', error);
-        setSaveError(getNoteSaveErrorMessage(error));
+      const result = (await response.json().catch(() => null)) as
+        | { note?: unknown; error?: string }
+        | null;
+
+      if (!response.ok || !result?.note) {
+        setSaveError(
+          result?.error ?? 'Catatan gagal disimpan. Silakan coba lagi.'
+        );
         return;
       }
 

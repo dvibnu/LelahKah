@@ -1,14 +1,28 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Plus, Search, Trash2 } from 'lucide-react';
+import { Plus, Search, ShieldAlert, Trash2 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import Navbar from './navbar';
 import NoteEditor from './notes/note-editor';
+import RiskAlert from './notes/risk-alert';
+import CrisisResourcesModal from './crisis-resources';
 import type { JSONContent } from '@tiptap/react';
 import { createClient } from '@/lib/supabase/client';
-import { getNoteSaveErrorMessage } from '@/lib/supabase/errors';
+import {
+  assessRisk,
+  isElevatedRisk,
+  RISK_LEVEL_LABEL,
+  RISK_LEVEL_ORDER,
+  type RiskAssessment,
+  type RiskLevel,
+} from '@/lib/safety/risk';
+import {
+  CRITICAL_RISK_MODAL_MESSAGE,
+  CRISIS_RESOURCES,
+  HIGH_RISK_MODAL_MESSAGE,
+} from '@/lib/safety/resources';
 
 type CardColor = 'orange' | 'sage' | 'wine';
 
@@ -21,6 +35,12 @@ interface Note {
   card_color: CardColor;
   created_at: string;
   updated_at: string;
+  risk_level?: RiskLevel;
+  risk_score?: number;
+  risk_categories?: string[];
+  risk_rules_version?: string | null;
+  risk_checked_at?: string | null;
+  risk_acknowledged_at?: string | null;
 }
 
 const NOTE_COLOR_STYLES: Record<CardColor, string> = {
@@ -57,6 +77,28 @@ export default function Cerita() {
   const [editingNote, setEditingNote] = useState<Note | null>(null);
   const [newColor, setNewColor] = useState<CardColor>('orange');
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+
+  const [draftRisk, setDraftRisk] = useState<RiskAssessment | null>(null);
+  const [riskDismissed, setRiskDismissed] = useState(false);
+  const [riskModalLevel, setRiskModalLevel] = useState<
+    'high' | 'critical' | null
+  >(null);
+  const [insightRisk, setInsightRisk] = useState<RiskLevel | null>(null);
+
+  // Draft terbaru dari editor + id catatan yang sudah tersimpan.
+  // Disimpan di ref agar tombol "Kembali" bisa menyimpan otomatis.
+  const draftRef = useRef<{ json: JSONContent; text: string } | null>(null);
+  const savedNoteIdRef = useRef<string | null>(null);
+  const riskTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const draftRiskRef = useRef<RiskAssessment | null>(null);
+  const titleRef = useRef('');
+
+  const [editorInsight, setEditorInsight] = useState<string | null>(null);
+  const [isGeneratingInsight, setIsGeneratingInsight] = useState(false);
+  const [editorInsightError, setEditorInsightError] = useState<string | null>(
+    null
+  );
 
   const readGuestNotes = (): Note[] => {
     try {
@@ -100,18 +142,31 @@ export default function Cerita() {
           'Teman';
         setUserName(displayName);
 
-        // Jika tamu sempat membuat catatan di localStorage lalu login, pindahkan ke Supabase
+        // Jika tamu sempat membuat catatan di localStorage lalu login,
+        // pindahkan lewat API agar metadata risiko ikut dihitung server.
         const guestNotes = readGuestNotes();
         if (guestNotes.length > 0) {
-          const migrated = guestNotes.map((g) => ({
-            ...g,
-            user_id: user.id,
-          }));
-          const { error: migrateError } = await supabase
-            .from('private_notes')
-            .insert(migrated);
+          const remaining: Note[] = [];
 
-          if (!migrateError) {
+          for (const guestNote of guestNotes) {
+            const response = await fetch('/api/notes', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                title: guestNote.title,
+                plain_text: guestNote.plain_text,
+                content_json: guestNote.content_json,
+                card_color: guestNote.card_color,
+              }),
+            });
+
+            // Yang gagal tetap disimpan lokal agar tidak hilang/duplikat.
+            if (!response.ok) remaining.push(guestNote);
+          }
+
+          if (remaining.length > 0) {
+            writeGuestNotes(remaining);
+          } else {
             localStorage.removeItem(GUEST_NOTES_KEY);
           }
         }
@@ -144,28 +199,105 @@ export default function Cerita() {
     initCerita();
   }, [router]);
 
+  // Bersihkan timer debounce saat komponen dilepas
+  useEffect(() => {
+    return () => {
+      if (riskTimerRef.current) clearTimeout(riskTimerRef.current);
+    };
+  }, []);
+
+  const resetEditorPanel = () => {
+    setEditorInsight(null);
+    setEditorInsightError(null);
+    setInsightRisk(null);
+  };
+
+  const scheduleRiskCheck = (plainText: string, title: string) => {
+    if (riskTimerRef.current) clearTimeout(riskTimerRef.current);
+
+    riskTimerRef.current = setTimeout(() => {
+      const next = assessRisk(`${title}\n${plainText}`);
+      const previousLevel = draftRiskRef.current?.level ?? 'none';
+
+      draftRiskRef.current = next;
+      setDraftRisk(next);
+
+      // Jika risiko meningkat setelah banner ditutup, tampilkan lagi.
+      if (RISK_LEVEL_ORDER[next.level] > RISK_LEVEL_ORDER[previousLevel]) {
+        setRiskDismissed(false);
+      }
+
+      // Popup penenang muncul sekali saat risiko naik ke high/critical.
+      const wasElevated =
+        previousLevel === 'high' || previousLevel === 'critical';
+      if (!wasElevated && (next.level === 'high' || next.level === 'critical')) {
+        setRiskModalLevel(next.level);
+      }
+    }, 500);
+  };
+
   const openNewNote = () => {
     if (isLoadingNotes) return;
 
     setSaveError(null);
+    resetEditorPanel();
     setEditingNote(null);
     setNewTitle('');
     setNewColor('orange');
+    setDraftRisk(null);
+    draftRiskRef.current = null;
+    setRiskDismissed(false);
+    setRiskModalLevel(null);
+    titleRef.current = '';
+    savedNoteIdRef.current = null;
+    draftRef.current = null;
     setIsEditorOpen(true);
   };
 
   const openEditNote = (note: Note) => {
     setSaveError(null);
+    resetEditorPanel();
     setEditingNote(note);
     setNewTitle(note.title);
     setNewColor(note.card_color);
+    const initialRisk = assessRisk(`${note.title}\n${note.plain_text}`);
+    setDraftRisk(initialRisk);
+    draftRiskRef.current = initialRisk;
+    setRiskDismissed(Boolean(note.risk_acknowledged_at));
+    // Catatan berisiko tinggi yang belum dilihat peringatannya: tampilkan popup.
+    setRiskModalLevel(
+      !note.risk_acknowledged_at &&
+        (initialRisk.level === 'high' || initialRisk.level === 'critical')
+        ? initialRisk.level
+        : null
+    );
+    titleRef.current = note.title;
+    savedNoteIdRef.current = note.id;
+    draftRef.current = { json: note.content_json, text: note.plain_text };
     setIsEditorOpen(true);
   };
 
   const closeEditor = () => {
     setSaveError(null);
+    resetEditorPanel();
+    setDraftRisk(null);
+    draftRiskRef.current = null;
+    setRiskDismissed(false);
+    setRiskModalLevel(null);
+    if (riskTimerRef.current) clearTimeout(riskTimerRef.current);
     setIsEditorOpen(false);
     setEditingNote(null);
+    savedNoteIdRef.current = null;
+    draftRef.current = null;
+  };
+
+  // Dipanggil setiap isi editor berubah (dari NoteEditor)
+  const handleEditorChange = (
+    contentJson: JSONContent,
+    plainText: string
+  ) => {
+    draftRef.current = { json: contentJson, text: plainText };
+    scheduleRiskCheck(plainText, titleRef.current);
   };
 
   const filteredNotes = notes.filter((note) =>
@@ -174,127 +306,239 @@ export default function Cerita() {
       .includes(searchTerm.toLowerCase())
   );
 
-  const handleSaveNote = async (
+  const saveNote = async (
     contentJson: JSONContent,
     plainText: string
-  ) => {
-    if (!plainText.trim()) return;
+  ): Promise<boolean> => {
+    if (!plainText.trim()) return false;
 
     setSaveError(null);
-    const supabase = createClient();
+    setIsSaving(true);
 
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
+    try {
+      const supabase = createClient();
 
-    const now = new Date().toISOString();
-    const finalTitle = newTitle.trim() || 'Catatan Tanpa Judul';
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
 
-    // JALUR 1: BELUM LOGIN -> SIMPAN DI LOCALSTORAGE BROWSER (TANPA MASUK DATABASE)
-    if (!user) {
-      if (userId !== null) setUserId(null);
+      const now = new Date().toISOString();
+      const finalTitle = newTitle.trim() || 'Catatan Tanpa Judul';
+      const existingId = savedNoteIdRef.current;
 
-      if (editingNote) {
-        const nextNotes = notes.map((note) =>
-          note.id === editingNote.id
-            ? {
-                ...note,
-                title: finalTitle,
-                content_json: contentJson,
-                plain_text: plainText,
-                card_color: newColor,
-                updated_at: now,
-              }
-            : note
-        );
-        setNotes(nextNotes);
-        writeGuestNotes(nextNotes);
-      } else {
-        const created: Note = {
-          id: crypto.randomUUID(),
-          user_id: 'guest',
-          title: finalTitle,
-          content_json: contentJson,
-          plain_text: plainText,
-          card_color: newColor,
-          created_at: now,
-          updated_at: now,
+      // JALUR 1: BELUM LOGIN -> SIMPAN DI LOCALSTORAGE BROWSER
+      if (!user) {
+        if (userId !== null) setUserId(null);
+
+        const assessment = assessRisk(`${finalTitle}\n${plainText}`);
+        const riskFields = {
+          risk_level: assessment.level,
+          risk_score: assessment.score,
+          risk_categories: assessment.categories,
+          risk_rules_version: assessment.rulesVersion,
+          risk_checked_at: now,
+          risk_acknowledged_at: null,
         };
-        const nextNotes = [created, ...notes];
-        setNotes(nextNotes);
-        writeGuestNotes(nextNotes);
+
+        if (existingId) {
+          const nextNotes = notes.map((note) =>
+            note.id === existingId
+              ? {
+                  ...note,
+                  title: finalTitle,
+                  content_json: contentJson,
+                  plain_text: plainText,
+                  card_color: newColor,
+                  updated_at: now,
+                  ...riskFields,
+                }
+              : note
+          );
+          setNotes(nextNotes);
+          writeGuestNotes(nextNotes);
+        } else {
+          const created: Note = {
+            id: crypto.randomUUID(),
+            user_id: 'guest',
+            title: finalTitle,
+            content_json: contentJson,
+            plain_text: plainText,
+            card_color: newColor,
+            created_at: now,
+            updated_at: now,
+            ...riskFields,
+          };
+          const nextNotes = [created, ...notes];
+          setNotes(nextNotes);
+          writeGuestNotes(nextNotes);
+          savedNoteIdRef.current = created.id;
+        }
+
+        return true;
       }
 
-      setIsEditorOpen(false);
-      setEditingNote(null);
-      return;
-    }
+      // JALUR 2: SUDAH LOGIN -> SIMPAN LEWAT API (risiko dihitung server)
+      const uid = user.id;
+      if (userId !== uid) setUserId(uid);
 
-    // JALUR 2: SUDAH LOGIN -> SIMPAN KE DATABASE SUPABASE
-    const uid = user.id;
-    if (userId !== uid) setUserId(uid);
-
-    if (editingNote) {
-      const { error } = await supabase
-        .from('private_notes')
-        .update({
-          title: finalTitle,
-          content_json: contentJson,
-          plain_text: plainText,
-          card_color: newColor,
-          updated_at: now,
-        })
-        .eq('id', editingNote.id)
-        .eq('user_id', uid);
-
-      if (error) {
-        console.error('Gagal memperbarui catatan:', error);
-        setSaveError(getNoteSaveErrorMessage(error));
-        return;
-      }
-
-      const nextNotes = notes.map((note) =>
-        note.id === editingNote.id
-          ? {
-              ...note,
-              title: finalTitle,
-              content_json: contentJson,
-              plain_text: plainText,
-              card_color: newColor,
-              updated_at: now,
-            }
-          : note
-      );
-
-      setNotes(nextNotes);
-      syncLocalBackup(uid, nextNotes);
-    } else {
-      const created: Note = {
-        id: crypto.randomUUID(),
-        user_id: uid,
+      const payload = {
         title: finalTitle,
         content_json: contentJson,
         plain_text: plainText,
         card_color: newColor,
-        created_at: now,
-        updated_at: now,
       };
 
-      const { error } = await supabase.from('private_notes').insert([created]);
+      const send = (method: 'POST' | 'PATCH', body: object) =>
+        fetch('/api/notes', {
+          method,
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        });
 
-      if (error) {
-        console.error('Gagal menyimpan catatan:', error);
-        setSaveError(getNoteSaveErrorMessage(error));
+      let response = existingId
+        ? await send('PATCH', { ...payload, id: existingId })
+        : await send('POST', payload);
+
+      // Catatan tamu yang belum ada di database (baru login) -> buat baru.
+      if (response.status === 404 && existingId) {
+        response = await send('POST', payload);
+      }
+
+      const result = (await response.json().catch(() => null)) as
+        | { note?: Note; error?: string }
+        | null;
+
+      if (!response.ok || !result?.note) {
+        setSaveError(
+          result?.error ?? 'Catatan gagal disimpan. Silakan coba lagi.'
+        );
+        return false;
+      }
+
+      const savedNote = result.note;
+      savedNoteIdRef.current = savedNote.id;
+
+      const nextNotes = existingId
+        ? notes.map((note) => (note.id === existingId ? savedNote : note))
+        : [savedNote, ...notes];
+
+      setNotes(nextNotes);
+      syncLocalBackup(uid, nextNotes);
+
+      return true;
+    } catch (error) {
+      console.error(
+        'Gagal menyimpan catatan:',
+        error instanceof Error ? error.message : 'unknown'
+      );
+      setSaveError('Terjadi kesalahan saat menyimpan catatan.');
+      return false;
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  // Simpan otomatis lalu kembali ke daftar catatan
+  const handleBackToNotes = async () => {
+    const draft = draftRef.current;
+
+    if (draft && draft.text.trim()) {
+      const saved = await saveNote(draft.json, draft.text);
+      if (!saved) return;
+    }
+
+    closeEditor();
+  };
+
+  // Minta insight AI untuk catatan yang sedang diedit
+  const handleGenerateInsight = async () => {
+    const draft = draftRef.current;
+
+    if (!draft || !draft.text.trim()) {
+      setEditorInsightError(
+        'Tulis isi catatan terlebih dahulu sebelum meminta insight.'
+      );
+      return;
+    }
+
+    if (!userId) {
+      setEditorInsightError('Login terlebih dahulu untuk menggunakan AI.');
+      return;
+    }
+
+    setEditorInsightError(null);
+    setIsGeneratingInsight(true);
+
+    try {
+      // Pastikan catatan sudah tersimpan agar API bisa membacanya
+      const saved = await saveNote(draft.json, draft.text);
+      const noteId = savedNoteIdRef.current;
+
+      if (!saved || !noteId) {
+        setEditorInsightError(
+          'Catatan gagal disimpan sehingga insight belum bisa dibuat.'
+        );
         return;
       }
 
-      const nextNotes = [created, ...notes];
-      setNotes(nextNotes);
-      syncLocalBackup(uid, nextNotes);
+      const response = await fetch('/api/insights', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ noteId }),
+      });
+
+      const result = await response.json();
+
+      if (!response.ok) {
+        throw new Error(result.error || 'Gagal menghasilkan insight.');
+      }
+
+      setEditorInsight(result.insight);
+      setInsightRisk((result.risk?.level as RiskLevel | undefined) ?? null);
+    } catch (error) {
+      setEditorInsightError(
+        error instanceof Error
+          ? error.message
+          : 'Terjadi kesalahan saat menghubungi AI.'
+      );
+    } finally {
+      setIsGeneratingInsight(false);
+    }
+  };
+
+  // Tandai peringatan risiko sudah dilihat agar tidak muncul lagi.
+  const handleDismissRisk = () => {
+    setRiskDismissed(true);
+
+    const noteId = savedNoteIdRef.current;
+    if (!noteId) return;
+
+    const now = new Date().toISOString();
+    const nextNotes = notes.map((note) =>
+      note.id === noteId ? { ...note, risk_acknowledged_at: now } : note
+    );
+    setNotes(nextNotes);
+
+    if (!userId) {
+      writeGuestNotes(nextNotes);
+      return;
     }
 
-    setIsEditorOpen(false);
-    setEditingNote(null);
+    fetch('/api/notes', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: noteId, acknowledgeRisk: true }),
+    }).catch(() => {
+      // Pengakuan bersifat opsional; tidak perlu mengganggu pengguna.
+    });
+  };
+
+  // Menutup popup penenang = pengguna sudah melihat peringatan risiko.
+  const handleRiskModalClose = () => {
+    setRiskModalLevel(null);
+    handleDismissRisk();
   };
 
   const handleDeleteNote = async (
@@ -330,16 +574,23 @@ export default function Cerita() {
           <div className="flex items-center justify-between mb-8">
             <button
               type="button"
-              onClick={closeEditor}
-              className="text-sm text-[#5C4D46] hover:text-[#B65E2B] transition-colors cursor-pointer"
+              onClick={handleBackToNotes}
+              disabled={isSaving || isGeneratingInsight}
+              className="text-sm text-[#5C4D46] hover:text-[#B65E2B] transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-60"
             >
-              ← Kembali ke Catatan
+              {isSaving ? 'Menyimpan...' : '← Kembali ke Catatan'}
             </button>
           </div>
 
           <h1 className="font-serif text-3xl md:text-4xl mb-8 text-[#2A1D18]">
             {editingNote ? 'Edit Catatan' : 'Buat Catatan Baru'}
           </h1>
+
+          {draftRisk && draftRisk.level !== 'none' && !riskDismissed && (
+            <div className="mb-6">
+              <RiskAlert level={draftRisk.level} onDismiss={handleDismissRisk} />
+            </div>
+          )}
 
           <div className="mb-6">
             <label className="block text-sm mb-2 text-[#5C4D46]">
@@ -348,7 +599,11 @@ export default function Cerita() {
             <input
               type="text"
               value={newTitle}
-              onChange={(e) => setNewTitle(e.target.value)}
+              onChange={(e) => {
+                setNewTitle(e.target.value);
+                titleRef.current = e.target.value;
+                scheduleRiskCheck(draftRef.current?.text ?? '', e.target.value);
+              }}
               placeholder="Tuliskan judul catatanmu disini..."
               className="w-full rounded-xl border border-[#DDD3C6] bg-white px-4 py-3 text-sm text-[#2A1D18] outline-none focus:border-[#B65E2B]"
             />
@@ -386,7 +641,68 @@ export default function Cerita() {
               key={editingNote?.id ?? 'new'}
               initialContent={editingNote?.content_json}
               backgroundClass={NOTE_COLOR_STYLES[newColor]}
-              onSave={handleSaveNote}
+              onChange={handleEditorChange}
+              actions={
+                <div className="space-y-3">
+                  {editorInsightError && (
+                    <p role="alert" className="text-sm text-[#9E3223]">
+                      {editorInsightError}
+                    </p>
+                  )}
+
+                  {editorInsight && (
+                    <div className="rounded-xl border border-[#DDD3C6] bg-white p-4 text-sm text-[#2A1D18]">
+                      <div className="mb-2 flex flex-wrap items-center gap-2">
+                        <h4 className="font-semibold">Insight dari LelahKah</h4>
+                        {insightRisk && insightRisk !== 'none' && (
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${
+                              isElevatedRisk(insightRisk)
+                                ? 'bg-[#FEE2E2] text-[#991B1B]'
+                                : 'bg-[#FFFBEB] text-[#92400E]'
+                            }`}
+                          >
+                            Risiko {RISK_LEVEL_LABEL[insightRisk]}
+                          </span>
+                        )}
+                      </div>
+                      <p className="whitespace-pre-wrap">{editorInsight}</p>
+                      {isElevatedRisk(insightRisk) && (
+                        <p className="mt-3 text-xs leading-relaxed">
+                          Butuh dukungan segera? Hubungi{' '}
+                          <a
+                            href={CRISIS_RESOURCES[0].phoneHref}
+                            className="font-medium underline"
+                          >
+                            {CRISIS_RESOURCES[0].phoneLabel}
+                          </a>{' '}
+                          atau{' '}
+                          <a
+                            href={CRISIS_RESOURCES[1].phoneHref}
+                            className="font-medium underline"
+                          >
+                            {CRISIS_RESOURCES[1].name}
+                          </a>
+                          .
+                        </p>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      onClick={handleGenerateInsight}
+                      disabled={isGeneratingInsight || isSaving}
+                      className="rounded-full bg-[#2A1D18] px-6 py-2.5 text-sm font-medium text-white transition-colors hover:bg-[#493027] disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer"
+                    >
+                      {isGeneratingInsight
+                        ? 'Menganalisis...'
+                        : '✨ Analisis dengan AI'}
+                    </button>
+                  </div>
+                </div>
+              }
             />
 
             {saveError && (
@@ -547,9 +863,17 @@ export default function Cerita() {
                     <h3 className="font-serif text-base text-[#2A1D18] leading-tight">
                       {note.title}
                     </h3>
-                    <p className="text-[7px] text-[#3A302A] mt-1">
-                      {new Date(note.created_at).toLocaleDateString('id-ID')}
-                    </p>
+                    <div className="mt-1 flex items-center justify-between gap-2">
+                      <p className="text-[7px] text-[#3A302A]">
+                        {new Date(note.created_at).toLocaleDateString('id-ID')}
+                      </p>
+                      {isElevatedRisk(note.risk_level) && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-black/25 px-2 py-0.5 text-[8px] font-medium text-white">
+                          <ShieldAlert size={10} aria-hidden="true" />
+                          Perlu perhatian
+                        </span>
+                      )}
+                    </div>
                   </motion.article>
                 ))}
               </div>
@@ -557,6 +881,18 @@ export default function Cerita() {
           </section>
         </main>
       )}
+
+      {/* Popup penenang untuk risiko tinggi/kritis */}
+      <CrisisResourcesModal
+        open={riskModalLevel !== null}
+        onClose={handleRiskModalClose}
+        level={riskModalLevel ?? 'high'}
+        message={
+          riskModalLevel === 'critical'
+            ? CRITICAL_RISK_MODAL_MESSAGE
+            : HIGH_RISK_MODAL_MESSAGE
+        }
+      />
     </div>
   );
 }

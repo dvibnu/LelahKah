@@ -1,7 +1,7 @@
 
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { JSONContent } from '@tiptap/core';
 import { useEditor, EditorContent } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
@@ -19,13 +19,15 @@ const HIGHLIGHT_COLORS = [
 interface NoteEditorProps {
   initialContent?: JSONContent;
   backgroundClass?: string;
-  onSave: (contentJson: JSONContent, plainText: string) => void;
+  onChange?: (contentJson: JSONContent, plainText: string) => void;
+  actions?: ReactNode;
 }
 
 export default function NoteEditor({
   initialContent,
   backgroundClass = 'bg-[#FF9B1B]', 
-  onSave,
+  onChange,
+  actions,
 }: NoteEditorProps) {
   const [selectedHighlightColor, setSelectedHighlightColor] = useState<string>(
     HIGHLIGHT_COLORS[0].value,
@@ -70,6 +72,11 @@ export default function NoteEditor({
     immediatelyRender: false,
 
     shouldRerenderOnTransaction: true,
+
+    // Kirim isi terbaru ke parent agar bisa disimpan otomatis
+    onUpdate: ({ editor }) => {
+      onChange?.(editor.getJSON(), editor.getText());
+    },
   });
 
   // Editor belum selesai diinisialisasi
@@ -230,23 +237,8 @@ export default function NoteEditor({
         </div>
       </div>
 
-      {/* TOMBOL SIMPAN */}
-      <div className="flex justify-end">
-        <button
-          type="button"
-          onClick={() =>
-            onSave(
-              editor.getJSON(),
-              editor.getText()
-            )
-          }
-          className="rounded-full bg-[#281B15]
-          px-6 py-2.5 text-sm font-medium text-white
-          transition hover:bg-[#493027]"
-        >
-          Simpan Catatan
-        </button>
-      </div>
+      {/* AREA AKSI (mis. tombol Insight AI) */}
+      {actions}
 
     </div>
   );
