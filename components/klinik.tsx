@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { getActiveClinics } from '@/lib/queries/klinik';
 import { ClinicCard, ClinicItem } from '@/components/klinikcard';
+import CrisisResourcesModal from '@/components/crisis-resources';
 import Navbar from '@/components/navbar';
 
 const FAVORITE_CLINICS_KEY = 'lelahkah_favorite_clinics';
@@ -661,54 +662,10 @@ export default function KlinikPageContent() {
         )}
 
         {/* 4. MODAL KONTAK DARURAT KRISIS */}
-        {showEmergencyModal && (
-          <div
-            onClick={() => setShowEmergencyModal(false)}
-            className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4"
-          >
-            <div
-              onClick={(e) => e.stopPropagation()}
-              className="bg-[#FAF7F2] border border-[#E5DEC9] rounded-3xl max-w-md w-full p-6 shadow-2xl"
-            >
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold px-3 py-1 rounded-full bg-rose-100 text-rose-700">
-                  Bantuan Krisis 24 Jam
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setShowEmergencyModal(false)}
-                  className="p-1.5 rounded-full hover:bg-black/5 cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-              <h3 className="font-serif text-2xl text-[#2C241E] mt-3">
-                Kamu Tidak Sendirian
-              </h3>
-              <p className="text-xs text-[#5C534A] mt-1.5 leading-relaxed">
-                Jika kamu atau orang terdekat sedang berada dalam kondisi darurat
-                emosional atau berisiko menyakiti diri sendiri, segera hubungi
-                layanan bantuan profesional berikut:
-              </p>
-              <div className="mt-4 space-y-2.5">
-                <a
-                  href="tel:119"
-                  className="flex items-center justify-between p-3.5 rounded-2xl bg-[#DC2626] text-white font-medium text-sm"
-                >
-                  <span>Layanan Darurat Kemenkes (119 ext 8)</span>
-                  <PhoneCall className="w-4 h-4" />
-                </a>
-                <a
-                  href="tel:0246722565"
-                  className="flex items-center justify-between p-3.5 rounded-2xl bg-[#F4EFE6] border border-[#E5DEC9] text-[#2C241E] font-medium text-sm"
-                >
-                  <span>IGD RSJD Dr. Amino Semarang</span>
-                  <PhoneCall className="w-4 h-4 text-[#B64918]" />
-                </a>
-              </div>
-            </div>
-          </div>
-        )}
+        <CrisisResourcesModal
+          open={showEmergencyModal}
+          onClose={() => setShowEmergencyModal(false)}
+        />
       </div>
     </>
   );
