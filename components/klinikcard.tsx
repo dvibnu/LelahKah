@@ -10,6 +10,9 @@ import {
   AlertCircle,
 } from 'lucide-react';
 
+export const DEFAULT_CLINIC_IMAGE =
+  'https://images.unsplash.com/photo-1519494026892-80bbd2d6fd0d?auto=format&fit=crop&w=1200&q=80';
+
 export interface ClinicOffering {
   price_min: number | null;
   price_max: number | null;
@@ -32,6 +35,7 @@ export interface ClinicItem {
   lng: number | null;
   phone: string | null;
   website_url: string | null;
+  image_url?: string | null;
   clinics: {
     facility_type: string;
     bpjs_accepted: boolean;
@@ -87,134 +91,128 @@ export function ClinicCard({
     (o) => o.is_active
   );
   const priceLabel = getClinicPriceRange(activeOfferings);
+  const coverImage = clinic.image_url?.trim() || DEFAULT_CLINIC_IMAGE;
 
   return (
     <div
       onClick={() => onSelect(clinic)}
-      className={`group relative cursor-pointer rounded-2xl p-6 transition-all duration-300 border ${
+      className={`group relative cursor-pointer rounded-2xl overflow-hidden transition-all duration-300 border flex flex-col justify-between ${
         isSelected
           ? 'bg-gradient-to-r from-[#C88446] to-[#B64918] text-white border-transparent shadow-lg'
           : 'bg-[#F4EFE6] hover:bg-gradient-to-r hover:from-[#C88446] hover:to-[#B64918] text-[#2C241E] hover:text-white border-[#E5DEC9] shadow-sm hover:shadow-lg'
       }`}
     >
-      {/* Baris 1: Badges Atribut Klinis & Favorit */}
-      <div className="flex items-start justify-between gap-2 mb-3">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span
-            className={`text-xs font-medium px-2.5 py-0.5 rounded-full transition-colors ${
-              isSelected
-                ? 'bg-white/20 text-white'
-                : 'bg-[#E7DEC8] text-[#6B4E35] group-hover:bg-white/20 group-hover:text-white'
-            }`}
-          >
-            {details.facility_type}
-          </span>
+      <div>
+        {/* Foto Gedung / Klinik */}
+        <div className="relative h-48 w-full overflow-hidden bg-[#E5DEC9]">
+          <img
+            src={coverImage}
+            alt={clinic.name}
+            className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+          />
+          <div className="absolute inset-0 bg-gradient-to-t from-black/45 via-transparent to-transparent" />
 
-          {details.bpjs_accepted && (
-            <span
-              className={`inline-flex items-center gap-1 text-xs font-medium px-2.5 py-0.5 rounded-full transition-colors ${
-                isSelected
-                  ? 'bg-emerald-500/30 text-white'
-                  : 'bg-emerald-100 text-emerald-800 group-hover:bg-white/20 group-hover:text-white'
-              }`}
-            >
-              <ShieldCheck className="w-3.5 h-3.5" />
-              BPJS
-            </span>
-          )}
+          {/* Badges di atas foto */}
+          <div className="absolute top-3 left-3 right-3 flex items-start justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-xs font-medium px-2.5 py-1 rounded-full bg-[#FAF7F2]/95 text-[#6B4E35] shadow-xs">
+                {details.facility_type}
+              </span>
 
-          {details.emergency_available && (
-            <span
-              className={`inline-flex items-center gap-1 text-xs font-medium px-2.5 py-0.5 rounded-full transition-colors ${
-                isSelected
-                  ? 'bg-rose-500/30 text-white'
-                  : 'bg-rose-100 text-rose-800 group-hover:bg-white/20 group-hover:text-white'
-              }`}
-            >
-              <AlertCircle className="w-3.5 h-3.5" />
-              Darurat 24 Jam
-            </span>
-          )}
+              {details.bpjs_accepted && (
+                <span className="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1 rounded-full bg-emerald-100/95 text-emerald-800 shadow-xs">
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  BPJS
+                </span>
+              )}
+
+              {details.emergency_available && (
+                <span className="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1 rounded-full bg-rose-100/95 text-rose-800 shadow-xs">
+                  <AlertCircle className="w-3.5 h-3.5" />
+                  Darurat 24 Jam
+                </span>
+              )}
+            </div>
+
+            {onToggleFavorite && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onToggleFavorite(clinic.id);
+                }}
+                aria-label="Simpan klinik favorit"
+                className="p-2 rounded-full bg-white/90 hover:bg-white text-[#8C6D53] shadow-xs transition-colors cursor-pointer"
+              >
+                <Heart
+                  className={`w-4 h-4 ${
+                    isFavorited ? 'fill-current text-rose-500' : ''
+                  }`}
+                />
+              </button>
+            )}
+          </div>
         </div>
 
-        {onToggleFavorite && (
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onToggleFavorite(clinic.id);
-            }}
-            aria-label="Simpan klinik favorit"
-            className={`p-1.5 rounded-full transition-colors ${
-              isSelected
-                ? 'hover:bg-white/20 text-white'
-                : 'hover:bg-black/5 text-[#8C6D53] group-hover:text-white'
-            }`}
-          >
-            <Heart
-              className={`w-4 h-4 ${
-                isFavorited ? 'fill-current text-rose-500 group-hover:text-white' : ''
+        {/* Konten Card */}
+        <div className="p-6 pb-4">
+          <div className="flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-2 mb-3">
+            <h3
+              className={`font-serif text-2xl tracking-tight leading-snug transition-colors ${
+                isSelected
+                  ? 'text-white'
+                  : 'text-[#B64918] group-hover:text-white'
               }`}
-            />
-          </button>
-        )}
-      </div>
+            >
+              {clinic.name}
+            </h3>
 
-      {/* Baris 2: Nama Klinik & Lokasi */}
-      <div className="flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-2 mb-3">
-        <h3
-          className={`font-serif text-2xl tracking-tight leading-snug transition-colors ${
-            isSelected ? 'text-white' : 'text-[#B64918] group-hover:text-white'
-          }`}
-        >
-          {clinic.name}
-        </h3>
+            <div
+              className={`flex items-center gap-1.5 text-xs shrink-0 transition-colors ${
+                isSelected
+                  ? 'text-white/90'
+                  : 'text-[#5C534A] group-hover:text-white/90'
+              }`}
+            >
+              <MapPin className="w-3.5 h-3.5 shrink-0" />
+              <span>
+                {clinic.district ? `${clinic.district}, ` : ''}
+                {clinic.city}
+              </span>
+            </div>
+          </div>
 
-        <div
-          className={`flex items-center gap-1.5 text-xs shrink-0 transition-colors ${
-            isSelected
-              ? 'text-white/90'
-              : 'text-[#5C534A] group-hover:text-white/90'
-          }`}
-        >
-          <MapPin className="w-3.5 h-3.5 shrink-0" />
-          <span>
-            {clinic.district ? `${clinic.district}, ` : ''}
-            {clinic.city}
-          </span>
+          <div className="flex flex-wrap gap-1.5">
+            {activeOfferings.slice(0, 3).map((offering) => (
+              <span
+                key={offering.service_catalog.id}
+                className={`text-xs px-2.5 py-1 rounded-md border transition-colors ${
+                  isSelected
+                    ? 'border-white/30 bg-white/10 text-white'
+                    : 'border-[#DED5C3] bg-[#FAF7F2] text-[#4A4138] group-hover:border-white/30 group-hover:bg-white/10 group-hover:text-white'
+                }`}
+              >
+                {offering.service_catalog.name}
+              </span>
+            ))}
+            {activeOfferings.length > 3 && (
+              <span
+                className={`text-xs px-2 py-1 transition-colors ${
+                  isSelected
+                    ? 'text-white/80'
+                    : 'text-[#7A6F64] group-hover:text-white/80'
+                }`}
+              >
+                +{activeOfferings.length - 3} layanan lainnya
+              </span>
+            )}
+          </div>
         </div>
       </div>
 
-      {/* Baris 3: Daftar Layanan dari service_catalog */}
-      <div className="flex flex-wrap gap-1.5 mb-4">
-        {activeOfferings.slice(0, 3).map((offering) => (
-          <span
-            key={offering.service_catalog.id}
-            className={`text-xs px-2.5 py-1 rounded-md border transition-colors ${
-              isSelected
-                ? 'border-white/30 bg-white/10 text-white'
-                : 'border-[#DED5C3] bg-[#FAF7F2] text-[#4A4138] group-hover:border-white/30 group-hover:bg-white/10 group-hover:text-white'
-            }`}
-          >
-            {offering.service_catalog.name}
-          </span>
-        ))}
-        {activeOfferings.length > 3 && (
-          <span
-            className={`text-xs px-2 py-1 transition-colors ${
-              isSelected
-                ? 'text-white/80'
-                : 'text-[#7A6F64] group-hover:text-white/80'
-            }`}
-          >
-            +{activeOfferings.length - 3} layanan lainnya
-          </span>
-        )}
-      </div>
-
-      {/* Baris 4: Rentang Harga & Tombol Lihat Lebih Lanjut */}
+      {/* Footer Card */}
       <div
-        className={`pt-3 border-t flex items-center justify-between gap-4 transition-colors ${
+        className={`mx-6 mb-6 pt-3 border-t flex items-center justify-between gap-4 transition-colors ${
           isSelected
             ? 'border-white/20'
             : 'border-[#E5DEC9] group-hover:border-white/20'
