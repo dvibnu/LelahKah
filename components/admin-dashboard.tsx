@@ -529,16 +529,25 @@ export default function AdminDashboard() {
 
   async function handleSaveQuiet(e: React.FormEvent) {
     e.preventDefault();
+
+    const parsedLat = quietForm.lat.trim() !== '' ? parseFloat(quietForm.lat) : null;
+    const parsedLng = quietForm.lng.trim() !== '' ? parseFloat(quietForm.lng) : null;
+
+    if ((quietForm.lat.trim() !== '' && Number.isNaN(parsedLat)) || (quietForm.lng.trim() !== '' && Number.isNaN(parsedLng))) {
+      alert('Format Latitude atau Longitude tidak valid. Gunakan angka desimal, contoh: -7.0512');
+      return;
+    }
+
     const locationPayload = {
       location_type: 'quiet_place',
-      name: quietForm.name,
-      city: quietForm.city,
-      district: quietForm.district || null,
-      address: quietForm.address,
-      lat: quietForm.lat ? parseFloat(quietForm.lat) : null,
-      lng: quietForm.lng ? parseFloat(quietForm.lng) : null,
-      phone: quietForm.phone || null,
-      website_url: quietForm.website_url || null,
+      name: quietForm.name.trim(),
+      city: quietForm.city.trim(),
+      district: quietForm.district.trim() || null,
+      address: quietForm.address.trim(),
+      lat: parsedLat,
+      lng: parsedLng,
+      phone: quietForm.phone.trim() || null,
+      website_url: quietForm.website_url.trim() || null,
       source: 'curated_team',
       is_active: quietForm.is_active,
     };
@@ -556,36 +565,53 @@ export default function AdminDashboard() {
         quietForm.entry_fee_min !== '' ? Number(quietForm.entry_fee_min) : 0,
       entry_fee_max:
         quietForm.entry_fee_max !== '' ? Number(quietForm.entry_fee_max) : 0,
-      best_visit_time: quietForm.best_visit_time || null,
+      best_visit_time: quietForm.best_visit_time.trim() || null,
       last_verified_at: new Date().toISOString(),
     };
 
     if (editingQuietId) {
-      await supabase
+      const { error: locErr } = await supabase
         .from('locations')
         .update(locationPayload)
         .eq('id', editingQuietId);
 
-      await supabase
+      if (locErr) {
+        alert('Gagal memperbarui lokasi tempat tenang: ' + locErr.message);
+        return;
+      }
+
+      const { error: qpErr } = await supabase
         .from('quiet_places')
         .update(quietDetailPayload)
         .eq('location_id', editingQuietId);
+
+      if (qpErr) {
+        alert('Gagal memperbarui detail tempat tenang: ' + qpErr.message);
+        return;
+      }
     } else {
-      const { data: insertedLoc, error } = await supabase
+      const { data: insertedLoc, error: locErr } = await supabase
         .from('locations')
         .insert(locationPayload)
         .select('id')
         .single();
 
-      if (error || !insertedLoc) {
-        alert('Gagal menyimpan tempat tenang: ' + error?.message);
+      if (locErr || !insertedLoc) {
+        alert('Gagal menyimpan lokasi tempat tenang: ' + (locErr?.message || 'Data tidak dikembalikan'));
         return;
       }
 
-      await supabase.from('quiet_places').insert({
+      const { error: qpErr } = await supabase.from('quiet_places').insert({
         location_id: insertedLoc.id,
         ...quietDetailPayload,
       });
+
+      if (qpErr) {
+        // Rollback baris locations jika insert ke quiet_places gagal
+        await supabase.from('locations').delete().eq('id', insertedLoc.id);
+        alert('Gagal menyimpan detail tempat tenang: ' + qpErr.message);
+        return;
+      }
     }
 
     setIsQuietModalOpen(false);
