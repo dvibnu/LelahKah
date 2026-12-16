@@ -13,12 +13,15 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "LelahKah",
-  description: "lelahkah? tuliskan ceritamu, hilangkan lelahmu.",
+  title: {
+    default: 'LelahKah',
+    template: '%s | LelahKah',
+  },
+  description:
+    'Temukan tempat tenang, layanan psikolog, dan dukungan kesehatan mental yang aman di sekitarmu.',
   icons: {
-    icon: "/logo.png",
-    shortcut: "/logo.png",
-    apple: "/logo.png",
+    icon: '/roundlogo.png',
+    apple: '/roundlogo.png',
   },
 };
 
