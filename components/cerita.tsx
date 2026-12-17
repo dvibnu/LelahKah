@@ -105,12 +105,106 @@ const CARD_COLORS: {
 ];
 
 const GUEST_NOTES_KEY = 'lelahkah_notes_guest';
+const GUEST_EDITOR_DRAFT_KEY = 'lelahkah_editor_draft_guest';
 const MAX_PINNED_NOTES = 3;
+
+interface GuestEditorDraft {
+  title: string;
+  color: CardColor;
+  json: JSONContent | null;
+  text: string;
+  editingNoteId: string | null;
+  updatedAt: string;
+}
+
+// Draf editor tamu disimpan di localStorage agar tidak hilang saat pengguna
+// diarahkan ke halaman daftar/masuk lalu kembali ke halaman catatan.
+const readGuestEditorDraft = (): GuestEditorDraft | null => {
+  if (typeof window === 'undefined') return null;
+
+  try {
+    const raw = localStorage.getItem(GUEST_EDITOR_DRAFT_KEY);
+    if (!raw) return null;
+
+    const parsed = JSON.parse(raw) as Partial<GuestEditorDraft> | null;
+    if (!parsed || typeof parsed !== 'object') return null;
+
+    const title = typeof parsed.title === 'string' ? parsed.title : '';
+    const text = typeof parsed.text === 'string' ? parsed.text : '';
+    if (!title.trim() && !text.trim()) return null;
+
+    const color: CardColor =
+      parsed.color === 'sage' || parsed.color === 'wine'
+        ? parsed.color
+        : 'orange';
+
+    return {
+      title,
+      color,
+      json:
+        parsed.json && typeof parsed.json === 'object'
+          ? (parsed.json as JSONContent)
+          : null,
+      text,
+      editingNoteId:
+        typeof parsed.editingNoteId === 'string'
+          ? parsed.editingNoteId
+          : null,
+      updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : '',
+    };
+  } catch {
+    return null;
+  }
+};
+
+const writeGuestEditorDraft = (draft: GuestEditorDraft) => {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(GUEST_EDITOR_DRAFT_KEY, JSON.stringify(draft));
+  } catch {
+    // Abaikan jika localStorage penuh/dibatasi
+  }
+};
+
+const clearGuestEditorDraft = () => {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.removeItem(GUEST_EDITOR_DRAFT_KEY);
+  } catch {
+    // Abaikan jika localStorage dibatasi
+  }
+};
 
 const toNoteTimestamp = (value?: string | null) => {
   if (!value) return 0;
   const timestamp = Date.parse(value);
   return Number.isFinite(timestamp) ? timestamp : 0;
+};
+
+const resolveDisplayName = (user: {
+  email?: string;
+  user_metadata?: Record<string, unknown>;
+}) => {
+  const name =
+    (user.user_metadata?.username as string) ||
+    (user.user_metadata?.full_name as string) ||
+    user.email?.split('@')[0];
+  return name?.trim() || 'Teman';
+};
+
+// Cek sesi aktif langsung ke Supabase agar UI tidak menampilkan popup login
+// ketika pengguna sebenarnya sudah berhasil masuk/daftar.
+const getActiveAuthUser = async () => {
+  try {
+    const supabase = createClient();
+    const { data, error } = await supabase.auth.getUser();
+    if (!error && data.user) return data.user;
+
+    const { data: sessionData } = await supabase.auth.getSession();
+    return sessionData.session?.user ?? null;
+  } catch {
+    return null;
+  }
 };
 
 // Catatan tersemat selalu di atas; yang terakhir disematkan menempati
@@ -136,6 +230,9 @@ export default function Cerita() {
   const [isLoadingNotes, setIsLoadingNotes] = useState<boolean>(true);
 
   const [isEditorOpen, setIsEditorOpen] = useState(false);
+  const [editorInitialContent, setEditorInitialContent] = useState<
+    JSONContent | undefined
+  >(undefined);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
 
@@ -180,6 +277,25 @@ export default function Cerita() {
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, [showAuthModal]);
 
+  // Sinkronkan status login dan tutup popup login begitu sesi aktif.
+  useEffect(() => {
+    const supabase = createClient();
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (session?.user) {
+        setUserId(session.user.id);
+        setUserName(resolveDisplayName(session.user));
+        setShowAuthModal(false);
+      } else {
+        setUserId(null);
+        setUserName('Teman');
+      }
+    });
+
+    return () => subscription.unsubscribe();
+  }, []);
+
   const readGuestNotes = (): Note[] => {
     try {
       const saved = localStorage.getItem(GUEST_NOTES_KEY);
@@ -197,6 +313,83 @@ export default function Cerita() {
     localStorage.setItem(`lelahkah_notes_${uid}`, JSON.stringify(updatedNotes));
   };
 
+  // Simpan draf editor tamu ke localStorage agar bertahan saat pindah
+  // halaman ke proses daftar/masuk lalu kembali ke editor.
+  const persistGuestDraft = (
+    overrides?: Partial<
+      Pick<
+        GuestEditorDraft,
+        'title' | 'color' | 'json' | 'text' | 'editingNoteId'
+      >
+    >
+  ) => {
+    if (userId) return;
+
+    const current = draftRef.current;
+    const title = overrides?.title ?? titleRef.current;
+    const color = overrides?.color ?? newColor;
+    const json = overrides?.json ?? current?.json ?? null;
+    const text = overrides?.text ?? current?.text ?? '';
+
+    if (!title.trim() && !text.trim()) {
+      clearGuestEditorDraft();
+      return;
+    }
+
+    writeGuestEditorDraft({
+      title,
+      color,
+      json,
+      text,
+      editingNoteId: overrides?.editingNoteId ?? editingNote?.id ?? null,
+      updatedAt: new Date().toISOString(),
+    });
+  };
+
+  const restoreEditorDraft = (
+    draft: GuestEditorDraft,
+    matchedNote: Note | null,
+    uid: string | null
+  ) => {
+    const initialRisk = assessRisk(`${draft.title}\n${draft.text}`);
+    const draftJson: JSONContent =
+      draft.json ??
+      matchedNote?.content_json ?? {
+        type: 'doc',
+        content: [{ type: 'paragraph' }],
+      };
+
+    setSaveError(null);
+    setEditorInsight(null);
+    setEditorInsightError(null);
+    setInsightRisk(null);
+    setEditingNote(matchedNote);
+    setNewTitle(draft.title);
+    setNewColor(draft.color);
+    setDraftRisk(initialRisk);
+    draftRiskRef.current = initialRisk;
+    setRiskDismissed(Boolean(matchedNote?.risk_acknowledged_at));
+    setRiskModalLevel(null);
+    titleRef.current = draft.title;
+    savedNoteIdRef.current = matchedNote?.id ?? null;
+    draftRef.current = { json: draftJson, text: draft.text };
+    setEditorInitialContent(draft.json ?? undefined);
+
+    if (matchedNote) {
+      const cachedInsight = readInsightCache(uid)[matchedNote.id];
+      const savedInsight =
+        matchedNote.last_ai_insight ?? cachedInsight?.insight ?? null;
+      if (savedInsight) {
+        setEditorInsight(savedInsight);
+        setInsightRisk(
+          matchedNote.risk_level ?? cachedInsight?.riskLevel ?? initialRisk.level
+        );
+      }
+    }
+
+    setIsEditorOpen(true);
+  };
+
   // Ambil data user login atau catatan lokal jika belum login
   useEffect(() => {
     const supabase = createClient();
@@ -210,39 +403,63 @@ export default function Cerita() {
         // Jika belum login, muat catatan tamu dari localStorage
         if (!user) {
           setUserId(null);
-          setNotes(readGuestNotes());
+          const guestNotes = readGuestNotes();
+          setNotes(guestNotes);
+
+          const draft = readGuestEditorDraft();
+          if (draft) {
+            const matchedNote = draft.editingNoteId
+              ? (guestNotes.find((note) => note.id === draft.editingNoteId) ??
+                null)
+              : null;
+            restoreEditorDraft(draft, matchedNote, null);
+          }
           return;
         }
 
         setUserId(user.id);
-        const displayName =
-          (user.user_metadata?.username as string) ||
-          (user.user_metadata?.full_name as string) ||
-          user.email?.split('@')[0] ||
-          'Teman';
-        setUserName(displayName);
+        setUserName(resolveDisplayName(user));
+        setShowAuthModal(false);
+
+        const guestDraft = readGuestEditorDraft();
 
         // Jika tamu sempat membuat catatan di localStorage lalu login,
         // pindahkan lewat API agar metadata risiko ikut dihitung server.
         const guestNotes = readGuestNotes();
+        const migratedGuestNoteIds = new Map<string, string>();
+
         if (guestNotes.length > 0) {
           const remaining: Note[] = [];
 
           for (const guestNote of guestNotes) {
+            const isDraftNote = guestDraft?.editingNoteId === guestNote.id;
             const response = await fetch('/api/notes', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
-                title: guestNote.title,
-                plain_text: guestNote.plain_text,
-                content_json: guestNote.content_json,
-                card_color: guestNote.card_color,
+                title: isDraftNote ? guestDraft.title : guestNote.title,
+                plain_text: isDraftNote ? guestDraft.text : guestNote.plain_text,
+                content_json: isDraftNote
+                  ? (guestDraft.json ?? guestNote.content_json)
+                  : guestNote.content_json,
+                card_color: isDraftNote
+                  ? guestDraft.color
+                  : guestNote.card_color,
                 pinned_at: guestNote.pinned_at ?? null,
               }),
             });
 
             // Yang gagal tetap disimpan lokal agar tidak hilang/duplikat.
-            if (!response.ok) remaining.push(guestNote);
+            if (!response.ok) {
+              remaining.push(guestNote);
+            } else {
+              const result = (await response.json().catch(() => null)) as
+                | { note?: Note }
+                | null;
+              if (result?.note?.id) {
+                migratedGuestNoteIds.set(guestNote.id, result.note.id);
+              }
+            }
           }
 
           if (remaining.length > 0) {
@@ -270,6 +487,20 @@ export default function Cerita() {
         }
 
         setNotes(loadedNotes);
+
+        // Kembalikan draf yang ditulis saat belum login (mis. setelah daftar
+        // akun) agar editor terbuka lagi dengan isi catatan yang sama.
+        if (guestDraft) {
+          let matchedNote: Note | null = null;
+          if (guestDraft.editingNoteId) {
+            const targetId =
+              migratedGuestNoteIds.get(guestDraft.editingNoteId) ??
+              guestDraft.editingNoteId;
+            matchedNote =
+              loadedNotes.find((note) => note.id === targetId) ?? null;
+          }
+          restoreEditorDraft(guestDraft, matchedNote, user.id);
+        }
       } catch {
         setNotes(readGuestNotes());
       } finally {
@@ -282,6 +513,7 @@ export default function Cerita() {
           setSaveError(null);
           resetEditorPanel();
           setEditingNote(null);
+          setEditorInitialContent(undefined);
           setNewTitle('');
           setNewColor('orange');
           setDraftRisk(null);
@@ -291,6 +523,7 @@ export default function Cerita() {
           titleRef.current = '';
           savedNoteIdRef.current = null;
           draftRef.current = null;
+          clearGuestEditorDraft();
           setIsEditorOpen(true);
           window.history.replaceState(null, '', '/cerita');
         }
@@ -343,6 +576,7 @@ export default function Cerita() {
     setSaveError(null);
     resetEditorPanel();
     setEditingNote(null);
+    setEditorInitialContent(undefined);
     setNewTitle('');
     setNewColor('orange');
     setDraftRisk(null);
@@ -352,6 +586,7 @@ export default function Cerita() {
     titleRef.current = '';
     savedNoteIdRef.current = null;
     draftRef.current = null;
+    clearGuestEditorDraft();
     setIsEditorOpen(true);
   };
 
@@ -359,8 +594,10 @@ export default function Cerita() {
     setSaveError(null);
     resetEditorPanel();
     setEditingNote(note);
+    setEditorInitialContent(undefined);
     setNewTitle(note.title);
     setNewColor(note.card_color);
+    clearGuestEditorDraft();
     const initialRisk = assessRisk(`${note.title}\n${note.plain_text}`);
     setDraftRisk(initialRisk);
     draftRiskRef.current = initialRisk;
@@ -397,8 +634,10 @@ export default function Cerita() {
     if (riskTimerRef.current) clearTimeout(riskTimerRef.current);
     setIsEditorOpen(false);
     setEditingNote(null);
+    setEditorInitialContent(undefined);
     savedNoteIdRef.current = null;
     draftRef.current = null;
+    clearGuestEditorDraft();
   };
 
   // Dipanggil setiap isi editor berubah (dari NoteEditor)
@@ -407,6 +646,7 @@ export default function Cerita() {
     plainText: string
   ) => {
     draftRef.current = { json: contentJson, text: plainText };
+    persistGuestDraft({ json: contentJson, text: plainText });
     scheduleRiskCheck(plainText, titleRef.current);
   };
 
@@ -486,6 +726,7 @@ export default function Cerita() {
           savedNoteIdRef.current = created.id;
         }
 
+        clearGuestEditorDraft();
         return true;
       }
 
@@ -536,6 +777,7 @@ export default function Cerita() {
 
       setNotes(nextNotes);
       syncLocalBackup(uid, nextNotes);
+      clearGuestEditorDraft();
 
       return true;
     } catch (error) {
@@ -564,11 +806,23 @@ export default function Cerita() {
 
   // Minta insight AI untuk catatan yang sedang diedit
   const handleGenerateInsight = async () => {
-    if (!userId) {
-      setEditorInsightError(null);
-      setShowAuthModal(true);
-      return;
+    let activeUserId = userId;
+
+    if (!activeUserId) {
+      const sessionUser = await getActiveAuthUser();
+
+      if (!sessionUser) {
+        setEditorInsightError(null);
+        setShowAuthModal(true);
+        return;
+      }
+
+      activeUserId = sessionUser.id;
+      setUserId(activeUserId);
+      setUserName(resolveDisplayName(sessionUser));
     }
+
+    setShowAuthModal(false);
 
     const draft = draftRef.current;
 
@@ -576,11 +830,6 @@ export default function Cerita() {
       setEditorInsightError(
         'Tulis isi catatan terlebih dahulu sebelum meminta insight.'
       );
-      return;
-    }
-
-    if (!userId) {
-      setEditorInsightError('Login terlebih dahulu untuk menggunakan AI.');
       return;
     }
 
@@ -618,7 +867,7 @@ export default function Cerita() {
 
       setEditorInsight(result.insight);
       setInsightRisk(nextRiskLevel);
-      writeInsightCache(userId, noteId, result.insight, nextRiskLevel);
+      writeInsightCache(activeUserId, noteId, result.insight, nextRiskLevel);
       setNotes((prev) =>
         prev.map((item) =>
           item.id === noteId
@@ -816,6 +1065,7 @@ export default function Cerita() {
               onChange={(e) => {
                 setNewTitle(e.target.value);
                 titleRef.current = e.target.value;
+                persistGuestDraft({ title: e.target.value });
                 scheduleRiskCheck(draftRef.current?.text ?? '', e.target.value);
               }}
               placeholder="Tuliskan judul catatanmu disini..."
@@ -832,7 +1082,10 @@ export default function Cerita() {
                 <button
                   key={item.value}
                   type="button"
-                  onClick={() => setNewColor(item.value)}
+                  onClick={() => {
+                    setNewColor(item.value);
+                    persistGuestDraft({ color: item.value });
+                  }}
                   title={item.label}
                   aria-label={`Pilih warna ${item.label}`}
                   aria-pressed={newColor === item.value}
@@ -853,7 +1106,9 @@ export default function Cerita() {
             </label>
             <NoteEditor
               key={editingNote?.id ?? 'new'}
-              initialContent={editingNote?.content_json}
+              initialContent={
+                editorInitialContent ?? editingNote?.content_json
+              }
               backgroundClass={NOTE_COLOR_STYLES[newColor]}
               onChange={handleEditorChange}
               actions={
@@ -1171,7 +1426,7 @@ export default function Cerita() {
       />
 
       {/* Popup ajakan login saat user belum login mengklik Analisis dengan AI */}
-      {showAuthModal && (
+      {showAuthModal && !userId && (
         <div
           onClick={() => setShowAuthModal(false)}
           className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm"
@@ -1217,20 +1472,23 @@ export default function Cerita() {
                 className="mt-3 max-w-sm text-sm leading-relaxed text-[#5C4D46]"
               >
                 Untuk menggunakan fitur Analisis dengan AI, silakan login terlebih
-                dahulu atau daftar jika belum memiliki akun.
+                dahulu atau daftar jika belum memiliki akun. Draf catatanmu tetap
+                tersimpan dan akan kembali setelah kamu masuk atau daftar.
               </p>
 
               {/* Tombol */}
               <div className="mt-7 flex w-full flex-col gap-3 sm:flex-row">
                 <Link
-                  href="/register"
+                  href="/register?callbackUrl=%2Fcerita"
+                  onClick={() => setShowAuthModal(false)}
                   className="inline-flex flex-1 items-center justify-center rounded-full border-[2px] border-[#BC5224] bg-white px-5 py-3 text-sm font-medium text-[#BC5224] transition-colors hover:bg-[#EAE2D6]"
                 >
                   Daftar
                 </Link>
 
                 <Link
-                  href="/login"
+                  href="/login?callbackUrl=%2Fcerita&reason=catatan"
+                  onClick={() => setShowAuthModal(false)}
                   className="inline-flex flex-1 items-center justify-center rounded-full bg-[#BC5224] px-5 py-3 text-sm font-medium text-white transition-colors hover:bg-[#A3451C]"
                 >
                   Login
