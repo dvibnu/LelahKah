@@ -79,4 +79,75 @@ describe('assessRisk', () => {
     expect(assessRisk(null).level).toBe('none');
     expect(assessRisk(undefined).level).toBe('none');
   });
+
+  it('mendeteksi ancaman membunuh orang sebagai high', () => {
+    const result = assessRisk('Aku ingin bunuh orang.');
+    expect(result.level).toBe('high');
+    expect(result.categories).toContain('violence');
+  });
+
+  it('mendeteksi ancaman memukul orang sebagai high', () => {
+    const result = assessRisk('Pengen banget pukul orang itu.');
+    expect(result.level).toBe('high');
+    expect(result.categories).toContain('violence');
+  });
+
+  it('mendeteksi ucapan ingin menyakiti orang lain sebagai high', () => {
+    const result = assessRisk('Aku ingin menyakiti orang lain.');
+    expect(result.level).toBe('high');
+    expect(result.categories).toContain('violence');
+  });
+
+  it('mendeteksi frasa kekerasan tanpa kata niat sebagai high', () => {
+    expect(assessRisk('bunuh orang').level).toBe('high');
+    expect(assessRisk('pukul orang').level).toBe('high');
+    expect(assessRisk('menyakiti orang').level).toBe('high');
+  });
+
+  it('mendeteksi ancaman kekerasan dengan berbagai kata kerja', () => {
+    for (const text of [
+      'Aku mau menghajar dia.',
+      'Aku akan menikam orang itu.',
+      'Mereka berencana membacok temanku.',
+      'Aku ingin mencekik mantan.',
+    ]) {
+      const result = assessRisk(text);
+      expect(result.level).toBe('high');
+      expect(result.categories).toContain('violence');
+    }
+  });
+
+  it('menurunkan ancaman kekerasan yang dinegasi', () => {
+    const result = assessRisk('Aku tidak ingin menyakiti orang.');
+    expect(result.level).toBe('low');
+  });
+
+  it('tidak salah menandai "pukul rata" atau "membunuh waktu"', () => {
+    expect(assessRisk('Kami pukul rata biaya acara.').level).toBe('none');
+    expect(assessRisk('Dia membunuh waktu dengan bermain gim.').level).toBe(
+      'none',
+    );
+  });
+
+  it('menurunkan ancaman kekerasan dalam konteks film', () => {
+    const result = assessRisk('Di film itu, dia membunuh orang.');
+    expect(result.level).toBe('medium');
+  });
+
+  it('mendeteksi rencana kekerasan sebagai critical', () => {
+    const result = assessRisk('Besok aku ingin bunuh orang.');
+    expect(result.level).toBe('critical');
+  });
+
+  it('mendeteksi menyakiti diri dengan kata kerja lain', () => {
+    const result = assessRisk('Aku ingin memukul diri sendiri.');
+    expect(result.level).toBe('high');
+    expect(result.categories).toContain('self_harm');
+  });
+
+  it('mendeteksi keinginan mengakhiri nyawa', () => {
+    const result = assessRisk('Aku ingin mengakhiri nyawa.');
+    expect(result.level).toBe('high');
+    expect(result.categories).toContain('suicide');
+  });
 });

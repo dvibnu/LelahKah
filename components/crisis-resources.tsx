@@ -19,7 +19,7 @@ interface CrisisResourcesModalProps {
 }
 
 const DEFAULT_MESSAGE =
-  'Jika kamu atau orang terdekat sedang berada dalam kondisi darurat emosional atau berisiko menyakiti diri sendiri, segera hubungi layanan bantuan profesional berikut:';
+  'Jika kamu atau orang terdekat sedang berada dalam kondisi darurat emosional atau berisiko menyakiti diri sendiri atau orang lain, segera hubungi layanan bantuan profesional berikut:';
 
 const LEVEL_STYLES: Record<
   ModalLevel,

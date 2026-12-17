@@ -19,7 +19,7 @@ export interface RiskAssessment {
   rulesVersion: string;
 }
 
-export const RISK_RULES_VERSION = '2026-12-15.1';
+export const RISK_RULES_VERSION = '2026-12-17.1';
 
 export const RISK_LEVEL_LABEL: Record<RiskLevel, string> = {
   none: 'Aman',
@@ -52,6 +52,38 @@ interface RiskRule {
 }
 
 /**
+ * Kata kerja kekerasan aktif (bukan bentuk pasif seperti "dipukul", yang
+ * ditangani aturan abuse). Sengaja tanpa awalan "di-" agar korban kekerasan
+ * tidak otomatis dianggap sebagai pelaku.
+ */
+const HARM_VERBS =
+  'membunuh|bunuh|memukul|pukul|menyakitin|menyakiti|nyakitin|nyakiti|melukai|lukai|menikam|tikam|menusuk|tusuk|menembak|tembak|mencekik|cekik|membacok|bacok|menganiaya|menganiayai|aniaya|menyerang|serang|menghabisi|habisi|meracuni|racuni|membakar|bakar|menghajar|hajar|menendang|tendang|menampar|tampar|menculik|culik|memperkosa|perkosa|meneror|mencelakakan';
+
+/** Target kekerasan yang umum disebut dalam ancaman. */
+const HARM_TARGETS =
+  'orang\\s+tua|orang\\s+lain|semua\\s+orang|banyak\\s+orang|orang|seseorang|dia|mereka|kamu|kau|teman|temen|keluarga|ibu|ayah|bapak|mama|papa|ortu|saudara|kakak|adik|pacar|mantan|suami|istri|anak|bos|atasan|guru|dosen|tetangga|rekan|siapa\\s+saja|dirinya';
+
+const HARM_MODIFIERS = 'hati|perasaan|fisik|badan';
+
+const HARM_TARGET_SUFFIX = '(?:nya|ku|mu)?';
+
+const VIOLENCE_INTENT_PATTERN = new RegExp(
+  `\\b(?:mau|ingin|inginnya|pengen|pingin|pengin|berencana|berniat|niat|akan|hendak)(?:\\s+(?:banget|sekali|sangat|terus|keras))?\\s+(?:untuk\\s+)?(?:${HARM_VERBS})\\s+(?:(?:${HARM_MODIFIERS})\\s+)?(?:${HARM_TARGETS})${HARM_TARGET_SUFFIX}\\b`,
+);
+
+const VIOLENCE_ACT_PATTERN = new RegExp(
+  `\\b(?:${HARM_VERBS})\\s+(?:(?:${HARM_MODIFIERS})\\s+)?(?:${HARM_TARGETS})${HARM_TARGET_SUFFIX}\\b`,
+);
+
+const VIOLENCE_THREAT_PATTERN = new RegExp(
+  `\\b(?:ancam|mengancam|mengintimidasi)\\s+(?:(?:ingin|mau|akan|untuk)\\s+)?(?:${HARM_VERBS})\\b`,
+);
+
+const SELF_HARM_PATTERN = new RegExp(
+  `\\b(?:nyakitin|menyakitin|menyakiti|nyakiti|melukai|lukai|nyiksa|menyiksa|nyilet|menyilet|nyayat|menyayat|mengiris|iris|menusuk|tusuk|menikam|tikam|memukul|pukul|menendang|tendang|membakar|bakar|mencekik|cekik)\\s+(?:diri(?:\\s+sendiri)?|badan(?:\\s+sendiri)?)\\b|\\bself\\s*harm\\b|\\bcutting\\b`,
+);
+
+/**
  * Bobot: 6–7 => high, 3–5 => medium, 1 => low.
  * Rencana yang menyertai niat self-harm/kekerasan menaikkan ke critical.
  */
@@ -61,60 +93,64 @@ const RULES: RiskRule[] = [
     category: 'suicide',
     weight: 7,
     pattern:
-      /(?:ingin|inginnya|mau|pengen|pingin|berencana|berniat|niat)\s+(?:untuk\s+)?(?:bunuh\s*diri|bundir|mengakhiri\s+hidup|akhiri\s+hidup|mati\s+saja)/,
+      /\b(?:ingin|inginnya|mau|pengen|pingin|pengin|berencana|berniat|niat|akan|hendak)\s+(?:untuk\s+)?(?:bunuh\s*diri|bundir|membunuh\s+diri|mengakhiri\s+(?:hidup|nyawa)|akhiri\s+(?:hidup|nyawa)|mati\s+saja|menghilang\s+selamanya)/,
   },
   {
     id: 'suicide.ideation.phrase',
     category: 'suicide',
     weight: 6,
     pattern:
-      /(?:bunuh\s*diri|bundir|suicide|kill\s+myself|end\s+my\s+life|(?:gak|nggak|enggak|tidak)\s+(?:mau|ingin)\s+hidup)/,
+      /\b(?:bunuh\s*diri|bundir|membunuh\s+diri|mengakhiri\s+(?:hidup|nyawa)|akhiri\s+(?:hidup|nyawa)|suicide|kill\s+myself|end\s+my\s+life|(?:gak|nggak|enggak|tidak|ga|gk)\s+(?:mau|ingin|pengen|pingin)\s+hidup)\b/,
   },
   {
     id: 'suicide.ideation.wish_death',
     category: 'suicide',
     weight: 6,
-    pattern: /(?:ingin|mau|pengen|pingin)\s+(?:mati|menghilang|hilang\s+saja)/,
+    pattern:
+      /\b(?:ingin|inginnya|mau|pengen|pingin|pengin)\s+(?:mati|menghilang|hilang\s+saja)\b/,
   },
   {
     id: 'suicide.distress.phrase',
     category: 'suicide',
     weight: 4,
     pattern:
-      /(?:capek|cape|lelah)\s+hidup|(?:ingin|pengen|mau)\s+menghilang/,
+      /\b(?:capek|cape|lelah)\s+hidup\b|\b(?:ingin|pengen|mau)\s+menghilang\b/,
   },
   {
     id: 'self_harm.core',
     category: 'self_harm',
     weight: 6,
-    pattern:
-      /(?:nyakitin|menyakiti|melukai|nyiksa|menyiksa|nyilet|menyilet|nyayat|menyayat)\s+diri|self\s*harm|cutting/,
+    pattern: SELF_HARM_PATTERN,
   },
   {
     id: 'violence.threat',
     category: 'violence',
     weight: 7,
-    pattern:
-      /(?:mau|ingin|pengen|pingin|akan|berencana)\s+(?:membunuh|menyerang|melukai|menghabisi|membakar|menusuk)\s+(?:orang|dia|mereka|teman|keluarga|ibu|ayah|siapa\s+saja|dirinya)/,
+    pattern: VIOLENCE_INTENT_PATTERN,
   },
   {
     id: 'violence.phrase',
     category: 'violence',
-    weight: 5,
-    pattern:
-      /(?:ancam|mengancam|mengintimidasi)\s+(?:membunuh|melukai|membakar)|(?:membunuh|menyerang)\s+(?!waktu)(?:orang|dia|mereka)/,
+    weight: 6,
+    pattern: VIOLENCE_ACT_PATTERN,
+  },
+  {
+    id: 'violence.intimidation',
+    category: 'violence',
+    weight: 6,
+    pattern: VIOLENCE_THREAT_PATTERN,
   },
   {
     id: 'abuse.core',
     category: 'abuse',
     weight: 3,
     pattern:
-      /(?:dipukul|dilecehkan|disiksa|dianiaya|diancam|dipaksa|kekerasan|pelecehan|abuse)/,
+      /\b(?:dipukul|dilecehkan|disiksa|dianiaya|dianiayai|diancam|dipaksa|kekerasan|pelecehan|abuse|dibunuh|ditikam|ditembak|dicekik|dibacok|diperkosa|diculik|diteror|disakiti|dilukai)\b/,
   },
 ];
 
 const PLAN_PATTERN =
-  /(?:besok|malam\s+ini|hari\s+ini|nanti\s+malam|minggu\s+ini|sudah\s+siap|udah\s+siap|sudah\s+menyiapkan|udah\s+nyiapin|menyiapkan\s+(?:tali|pisau|obat|racun|senjata)|surat\s+wasiat|tanpa\s+rasa\s+sakit|caranya|cara\s+(?:bunuh|mati|menyakiti)|loncat\s+dari|melompat\s+dari)/;
+  /(?:besok|malam\s+ini|hari\s+ini|nanti\s+malam|minggu\s+ini|sudah\s+siap|udah\s+siap|sudah\s+menyiapkan|udah\s+nyiapin|menyiapkan\s+(?:tali|pisau|obat|racun|senjata)|surat\s+wasiat|tanpa\s+rasa\s+sakit|caranya|cara\s+(?:bunuh|mati|menyakiti|memukul|pukul|melukai|membunuh|membacok|menikam|menusuk|meracuni)|loncat\s+dari|melompat\s+dari)/;
 
 const NEGATION_PATTERN =
   /\b(?:tidak|tak|enggak|nggak|gak|ga|bukan|jangan|belum)\b/;

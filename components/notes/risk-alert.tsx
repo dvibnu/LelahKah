@@ -60,7 +60,7 @@ const VARIANTS: Record<
     secondaryButton:
       'border border-[#DC2626]/50 text-[#7F1D1D] hover:bg-[#FEE2E2]',
     title: 'Kami peduli denganmu',
-    body: 'Sepertinya tulisanmu menyentuh hal yang sangat berat. Kalau kamu sedang berpikir untuk menyakiti diri, kamu tidak sendirian — bantuan bisa dijangkau sekarang.',
+    body: 'Sepertinya tulisanmu menyentuh hal yang sangat berat. Kalau kamu sedang berpikir untuk menyakiti diri sendiri atau orang lain, kamu tidak sendirian — bantuan bisa dijangkau sekarang.',
   },
   critical: {
     container: 'border-[#991B1B]/60 bg-[#FEE2E2] text-[#7F1D1D]',
