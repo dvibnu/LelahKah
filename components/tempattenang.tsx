@@ -449,17 +449,77 @@ export default function TempatTenangContent() {
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex w-full flex-col items-stretch gap-2.5 lg:inline-flex lg:w-auto lg:self-end lg:max-w-full">
+            <div className="flex items-center justify-end gap-2.5">
+              {/* Tombol Menu Favorit */}
+              <button
+                type="button"
+                onClick={() => setShowFavoritesOnly((prev) => !prev)}
+                className={`inline-flex flex-1 sm:flex-none sm:w-40 items-center justify-center gap-1.5 px-4 py-2 rounded-xl text-xs font-medium border transition-colors cursor-pointer ${
+                  showFavoritesOnly
+                    ? 'bg-[#B64918] text-white border-[#B64918]'
+                    : 'bg-[#FAF7F2] text-[#2C241E] border-[#DED5C3] hover:border-[#B64918]'
+                }`}
+              >
+                <Heart
+                  className={`w-3.5 h-3.5 ${
+                    showFavoritesOnly
+                      ? 'fill-current text-white'
+                      : favoriteIds.length > 0
+                      ? 'fill-rose-500 text-rose-500'
+                      : ''
+                  }`}
+                />
+                <span>
+                  Favorit{favoriteIds.length > 0 ? ` (${favoriteIds.length})` : ''}
+                </span>
+              </button>
+
+              {/* Dropdown Pilih Kota / Kabupaten */}
+              <div className="relative inline-flex flex-1 sm:flex-none sm:w-64 min-w-0 items-center">
+                <Filter className="w-3.5 h-3.5 text-[#5C534A] absolute left-3.5 pointer-events-none" />
+                <select
+                  value={showFavoritesOnly ? '' : selectedCity}
+                  onChange={(e) => {
+                    const nextCity = e.target.value;
+                    setShowFavoritesOnly(false);
+                    setSelectedCity(nextCity);
+                    saveSessionLocation({
+                      selectedCity: nextCity,
+                      userCoords,
+                      detectedRegionLabel:
+                        nextCity === 'gps_current' ? detectedRegionLabel : null,
+                    });
+                  }}
+                  aria-label="Pilih Kota atau Kabupaten"
+                  className="w-full min-w-0 pl-9 pr-8 py-2 rounded-xl text-xs font-medium bg-[#FAF7F2] text-[#2C241E] border border-[#DED5C3] focus:outline-none focus:border-[#B64918] cursor-pointer"
+                >
+                  <option value="">-- Pilih Kota / Kabupaten --</option>
+                  {userCoords && (
+                    <option value="gps_current">
+                      Lokasi Saya ({detectedRegionLabel || 'GPS Aktif'})
+                    </option>
+                  )}
+                  {cities.map((city) => (
+                    <option key={city} value={city}>
+                      {city}
+                    </option>
+                  ))}
+                  <option value="all">Semua Kota / Kabupaten</option>
+                </select>
+              </div>
+            </div>
+
             {/* Kotak Pencarian (Search) */}
-            <div className="relative flex items-center w-full sm:w-64 md:w-72 rounded-xl bg-[#FAF7F2] border border-[#DED5C3] focus-within:border-[#B64918] px-3.5 py-2 transition-colors">
-              <Search className="w-3.5 h-3.5 text-[#5C534A] shrink-0 mr-2" />
+            <div className="relative flex w-full min-w-0 items-center rounded-xl bg-[#FAF7F2] border border-[#DED5C3] focus-within:border-[#B64918] px-3.5 py-2 transition-colors">
+              <Search className="w-3.5 h-3.5 text-[#B64918] shrink-0 mr-2" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Cari tempat, kategori, atau kota..."
                 aria-label="Cari tempat tenang"
-                className="w-full bg-transparent text-xs font-medium text-[#2C241E] placeholder:text-[#8A7E72] focus:outline-none"
+                className="w-full min-w-0 bg-transparent text-xs font-medium text-[#2C241E] placeholder:text-[#8A7E72] focus:outline-none"
               />
               {searchQuery && (
                 <button
@@ -471,64 +531,6 @@ export default function TempatTenangContent() {
                   <X className="w-3.5 h-3.5" />
                 </button>
               )}
-            </div>
-
-            {/* Tombol Menu Favorit */}
-            <button
-              type="button"
-              onClick={() => setShowFavoritesOnly((prev) => !prev)}
-              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-medium border transition-colors cursor-pointer ${
-                showFavoritesOnly
-                  ? 'bg-[#B64918] text-white border-[#B64918]'
-                  : 'bg-[#FAF7F2] text-[#2C241E] border-[#DED5C3] hover:border-[#B64918]'
-              }`}
-            >
-              <Heart
-                className={`w-3.5 h-3.5 ${
-                  showFavoritesOnly
-                    ? 'fill-current text-white'
-                    : favoriteIds.length > 0
-                    ? 'fill-rose-500 text-rose-500'
-                    : ''
-                }`}
-              />
-              <span>
-                Favorit{favoriteIds.length > 0 ? ` (${favoriteIds.length})` : ''}
-              </span>
-            </button>
-
-            {/* Dropdown Pilih Kota / Kabupaten */}
-            <div className="relative inline-flex items-center">
-              <Filter className="w-3.5 h-3.5 text-[#5C534A] absolute left-3.5 pointer-events-none" />
-              <select
-                value={showFavoritesOnly ? '' : selectedCity}
-                onChange={(e) => {
-                  const nextCity = e.target.value;
-                  setShowFavoritesOnly(false);
-                  setSelectedCity(nextCity);
-                  saveSessionLocation({
-                    selectedCity: nextCity,
-                    userCoords,
-                    detectedRegionLabel:
-                      nextCity === 'gps_current' ? detectedRegionLabel : null,
-                  });
-                }}
-                aria-label="Pilih Kota atau Kabupaten"
-                className="pl-9 pr-8 py-2 rounded-xl text-xs font-medium bg-[#FAF7F2] text-[#2C241E] border border-[#DED5C3] focus:outline-none focus:border-[#B64918] cursor-pointer"
-              >
-                <option value="">-- Pilih Kota / Kabupaten --</option>
-                {userCoords && (
-                  <option value="gps_current">
-                    Lokasi Saya ({detectedRegionLabel || 'GPS Aktif'})
-                  </option>
-                )}
-                {cities.map((city) => (
-                  <option key={city} value={city}>
-                    {city}
-                  </option>
-                ))}
-                <option value="all">Semua Kota / Kabupaten</option>
-              </select>
             </div>
           </div>
         </div>

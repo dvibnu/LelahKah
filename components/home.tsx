@@ -7,6 +7,7 @@ import { useRouter } from 'next/navigation';
 import type { JSONContent } from '@tiptap/react';
 import Navbar from './navbar';
 import HomeLoggedIn from './home-logged-in';
+import { DEFAULT_CLINIC_IMAGE } from './klinikcard';
 import { createClient } from '@/lib/supabase/client';
 import { assessRisk } from '@/lib/safety/risk';
 import { getActiveClinics } from '@/lib/queries/klinik';
@@ -27,8 +28,7 @@ const FALLBACK_CLINICS: ClinicCardDisplay[] = [
     highlightName: 'Puchi',
     description:
       'Tuliskan kisahmu disini. Privasi terjaga. Tanpa hakiman, komentar orang lain. Buat dirimu nyaman.',
-    image:
-      'https://images.unsplash.com/photo-1573497620053-ea5300f94f21?auto=format&fit=crop&w=800&q=80',
+    image: DEFAULT_CLINIC_IMAGE,
     variant: 'maroon',
   },
   {
@@ -37,8 +37,7 @@ const FALLBACK_CLINICS: ClinicCardDisplay[] = [
     highlightName: 'Tenang',
     description:
       'Ruang aman untuk bercerita dengan psikolog profesional yang siap mendengarkan tanpa menghakimi.',
-    image:
-      'https://images.unsplash.com/photo-1527689368864-3a821dbccc34?auto=format&fit=crop&w=800&q=80',
+    image: DEFAULT_CLINIC_IMAGE,
     variant: 'amber',
   },
   {
@@ -47,8 +46,7 @@ const FALLBACK_CLINICS: ClinicCardDisplay[] = [
     highlightName: 'Pulih',
     description:
       'Layanan konseling psikologis dan pendampingan kesehatan mental dengan suasana hangat dan nyaman.',
-    image:
-      'https://images.unsplash.com/photo-1573497620053-ea5300f94f21?auto=format&fit=crop&w=800&q=80',
+    image: DEFAULT_CLINIC_IMAGE,
     variant: 'maroon',
   },
   {
@@ -57,15 +55,9 @@ const FALLBACK_CLINICS: ClinicCardDisplay[] = [
     highlightName: 'Jeda',
     description:
       'Konsultasi kesehatan jiwa yang ramah, terjangkau, dan mendukung langkah pemulihanmu.',
-    image:
-      'https://images.unsplash.com/photo-1527689368864-3a821dbccc34?auto=format&fit=crop&w=800&q=80',
+    image: DEFAULT_CLINIC_IMAGE,
     variant: 'amber',
   },
-];
-
-const CLINIC_IMAGES = [
-  'https://images.unsplash.com/photo-1573497620053-ea5300f94f21?auto=format&fit=crop&w=800&q=80',
-  'https://images.unsplash.com/photo-1527689368864-3a821dbccc34?auto=format&fit=crop&w=800&q=80',
 ];
 
 const CARD_WIDTH = 350;
@@ -184,12 +176,13 @@ export default function Home() {
         const activeClinics = await getActiveClinics();
         if (Array.isArray(activeClinics) && activeClinics.length > 0) {
           const mapped: ClinicCardDisplay[] = activeClinics
-            .slice(0, 6)
             .map((item, idx: number) => {
               const words = (item.name || 'Klinik Kesehatan').trim().split(' ');
               const firstWord = words[0];
-              const restWords = words.slice(1).join(' ') || 'Konseling';
-              const clinic = item.clinics?.[0];
+              const restWords = words.slice(1).join(' ');
+              const clinic = Array.isArray(item.clinics)
+                ? item.clinics[0]
+                : item.clinics;
               const facilityType =
                 clinic?.facility_type || 'Layanan Kesehatan Mental';
               const cityLabel = item.city ? ` di ${item.city}` : '';
@@ -204,13 +197,12 @@ export default function Home() {
                 description: `${facilityType}${cityLabel}. ${
                   item.address || ''
                 }${bpjsNote}`.trim(),
-                image: CLINIC_IMAGES[idx % CLINIC_IMAGES.length],
+                image: item.image_url?.trim() || DEFAULT_CLINIC_IMAGE,
                 variant: idx % 2 === 0 ? 'maroon' : 'amber',
               };
             });
 
-          // Pastikan minimal 4 kartu agar animasi marquee penuh
-          if (mapped.length >= 2) {
+          if (mapped.length > 0) {
             setClinicList(mapped);
           }
         }
@@ -470,6 +462,15 @@ export default function Home() {
             <br />
             Buat dirimu nyaman.
           </p>
+
+          <button
+            type="button"
+            onClick={() => router.push('/cerita?new=1')}
+            className="mt-6 inline-flex items-center gap-2 text-xs md:text-sm font-medium text-[#B65E2B] hover:underline cursor-pointer"
+          >
+            <MessageSquareQuote className="w-4 h-4" />
+            <span>Mulai tulis ceritamu →</span>
+          </button>
         </div>
 
         <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-8">
@@ -502,13 +503,23 @@ export default function Home() {
 
       {/* ================= SECTION: KLINIK TERDEKAT (AUTO CAROUSEL KE KIRI + POP EFFECT) ================= */}
       <section id="klinik" className="py-14">
-        <div className="w-full max-w-[1440px] mx-auto px-6 md:px-12 lg:px-16 mb-8">
-          <h2 className="font-serif text-4xl md:text-5xl text-[#2A1D18]">
-            <span className="text-[#B65E2B]">Klinik</span> Terdekat
-          </h2>
-          <p className="text-sm text-[#6E5D55] mt-2">
-            Atasi lelahmu. Temukan klinik konseling terdekat
-          </p>
+        <div className="w-full max-w-[1440px] mx-auto px-6 md:px-12 lg:px-16 mb-8 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+          <div>
+            <h2 className="font-serif text-4xl md:text-5xl text-[#2A1D18]">
+              <span className="text-[#B65E2B]">Klinik</span> Terdekat
+            </h2>
+            <p className="text-sm text-[#6E5D55] mt-2">
+              Atasi lelahmu. Temukan klinik konseling terdekat
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => router.push('/klinik')}
+            className="inline-flex items-center gap-1.5 text-xs md:text-sm font-medium text-[#B65E2B] hover:underline cursor-pointer shrink-0"
+          >
+            <span>Telusuri lebih lanjut →</span>
+          </button>
         </div>
 
         <div
@@ -529,7 +540,13 @@ export default function Home() {
                     cardRefs.current[index] = el;
                   }}
                   style={{ width: `${CARD_WIDTH}px` }}
-                  onClick={() => router.push('/klinik')}
+                  onClick={() =>
+                    router.push(
+                      typeof clinic.id === 'string'
+                        ? `/klinik/${clinic.id}`
+                        : '/klinik'
+                    )
+                  }
                   className={`relative shrink-0 rounded-2xl p-6 pb-14 shadow-xl will-change-transform cursor-pointer ${
                     isMaroon
                       ? 'bg-[#6F2D27] text-[#F5EDE6] shadow-[#6F2D27]/25'
@@ -544,15 +561,20 @@ export default function Home() {
                     />
                   </div>
 
-                  <h3 className="font-serif text-2xl md:text-3xl tracking-tight line-clamp-1">
-                    {clinic.name}{' '}
-                    <span
-                      className={
-                        isMaroon ? 'text-[#D59B52]' : 'text-[#8C3B2B]'
-                      }
-                    >
-                      {clinic.highlightName}
-                    </span>
+                  <h3 className="font-serif text-2xl md:text-3xl leading-snug tracking-tight">
+                    {clinic.name}
+                    {clinic.highlightName ? (
+                      <>
+                        {' '}
+                        <span
+                          className={
+                            isMaroon ? 'text-[#D59B52]' : 'text-[#8C3B2B]'
+                          }
+                        >
+                          {clinic.highlightName}
+                        </span>
+                      </>
+                    ) : null}
                   </h3>
 
                   <p

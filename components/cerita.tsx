@@ -274,6 +274,26 @@ export default function Cerita() {
         setNotes(readGuestNotes());
       } finally {
         setIsLoadingNotes(false);
+
+        if (
+          typeof window !== 'undefined' &&
+          new URLSearchParams(window.location.search).get('new') === '1'
+        ) {
+          setSaveError(null);
+          resetEditorPanel();
+          setEditingNote(null);
+          setNewTitle('');
+          setNewColor('orange');
+          setDraftRisk(null);
+          draftRiskRef.current = null;
+          setRiskDismissed(false);
+          setRiskModalLevel(null);
+          titleRef.current = '';
+          savedNoteIdRef.current = null;
+          draftRef.current = null;
+          setIsEditorOpen(true);
+          window.history.replaceState(null, '', '/cerita');
+        }
       }
     };
 
