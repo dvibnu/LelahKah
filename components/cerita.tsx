@@ -106,6 +106,7 @@ const CARD_COLORS: {
 
 const GUEST_NOTES_KEY = 'lelahkah_notes_guest';
 const GUEST_EDITOR_DRAFT_KEY = 'lelahkah_editor_draft_guest';
+const EDITOR_ACTIVE_KEY = 'lelahkah_editor_active';
 const MAX_PINNED_NOTES = 3;
 
 interface GuestEditorDraft {
@@ -172,6 +173,33 @@ const clearGuestEditorDraft = () => {
     localStorage.removeItem(GUEST_EDITOR_DRAFT_KEY);
   } catch {
     // Abaikan jika localStorage dibatasi
+  }
+};
+
+const markEditorActive = () => {
+  if (typeof window === 'undefined') return;
+  try {
+    sessionStorage.setItem(EDITOR_ACTIVE_KEY, '1');
+  } catch {
+    // Abaikan jika sessionStorage dibatasi
+  }
+};
+
+const clearEditorActive = () => {
+  if (typeof window === 'undefined') return;
+  try {
+    sessionStorage.removeItem(EDITOR_ACTIVE_KEY);
+  } catch {
+    // Abaikan jika sessionStorage dibatasi
+  }
+};
+
+const isEditorActive = () => {
+  if (typeof window === 'undefined') return false;
+  try {
+    return sessionStorage.getItem(EDITOR_ACTIVE_KEY) === '1';
+  } catch {
+    return false;
   }
 };
 
@@ -387,6 +415,7 @@ export default function Cerita() {
       }
     }
 
+    markEditorActive();
     setIsEditorOpen(true);
   };
 
@@ -395,6 +424,18 @@ export default function Cerita() {
     const supabase = createClient();
 
     const initCerita = async () => {
+      const params =
+        typeof window !== 'undefined'
+          ? new URLSearchParams(window.location.search)
+          : null;
+      const wantsNewNote = params?.get('new') === '1';
+      const wantsRestoreDraft = params?.get('restoreDraft') === '1';
+      // Hanya pulihkan draf saat kembali dari login/register atau reload
+      // ketika editor memang sedang aktif, agar tidak menimpa catatan baru
+      // yang dibuat dari halaman lain (mis. modal di home).
+      const shouldRestoreDraft =
+        !wantsNewNote && (wantsRestoreDraft || isEditorActive());
+
       try {
         const {
           data: { user },
@@ -406,13 +447,16 @@ export default function Cerita() {
           const guestNotes = readGuestNotes();
           setNotes(guestNotes);
 
-          const draft = readGuestEditorDraft();
+          const draft = shouldRestoreDraft ? readGuestEditorDraft() : null;
           if (draft) {
             const matchedNote = draft.editingNoteId
               ? (guestNotes.find((note) => note.id === draft.editingNoteId) ??
                 null)
               : null;
             restoreEditorDraft(draft, matchedNote, null);
+          } else {
+            clearGuestEditorDraft();
+            clearEditorActive();
           }
           return;
         }
@@ -421,7 +465,13 @@ export default function Cerita() {
         setUserName(resolveDisplayName(user));
         setShowAuthModal(false);
 
-        const guestDraft = readGuestEditorDraft();
+        const guestDraft = shouldRestoreDraft
+          ? readGuestEditorDraft()
+          : null;
+        if (!guestDraft) {
+          clearGuestEditorDraft();
+          clearEditorActive();
+        }
 
         // Jika tamu sempat membuat catatan di localStorage lalu login,
         // pindahkan lewat API agar metadata risiko ikut dihitung server.
@@ -506,10 +556,7 @@ export default function Cerita() {
       } finally {
         setIsLoadingNotes(false);
 
-        if (
-          typeof window !== 'undefined' &&
-          new URLSearchParams(window.location.search).get('new') === '1'
-        ) {
+        if (typeof window !== 'undefined' && wantsNewNote) {
           setSaveError(null);
           resetEditorPanel();
           setEditingNote(null);
@@ -524,7 +571,10 @@ export default function Cerita() {
           savedNoteIdRef.current = null;
           draftRef.current = null;
           clearGuestEditorDraft();
+          markEditorActive();
           setIsEditorOpen(true);
+          window.history.replaceState(null, '', '/cerita');
+        } else if (typeof window !== 'undefined' && wantsRestoreDraft) {
           window.history.replaceState(null, '', '/cerita');
         }
       }
@@ -587,6 +637,7 @@ export default function Cerita() {
     savedNoteIdRef.current = null;
     draftRef.current = null;
     clearGuestEditorDraft();
+    markEditorActive();
     setIsEditorOpen(true);
   };
 
@@ -621,6 +672,7 @@ export default function Cerita() {
     titleRef.current = note.title;
     savedNoteIdRef.current = note.id;
     draftRef.current = { json: note.content_json, text: note.plain_text };
+    markEditorActive();
     setIsEditorOpen(true);
   };
 
@@ -638,6 +690,7 @@ export default function Cerita() {
     savedNoteIdRef.current = null;
     draftRef.current = null;
     clearGuestEditorDraft();
+    clearEditorActive();
   };
 
   // Dipanggil setiap isi editor berubah (dari NoteEditor)
@@ -1479,7 +1532,7 @@ export default function Cerita() {
               {/* Tombol */}
               <div className="mt-7 flex w-full flex-col gap-3 sm:flex-row">
                 <Link
-                  href="/register?callbackUrl=%2Fcerita"
+                  href="/register?callbackUrl=%2Fcerita%3FrestoreDraft%3D1"
                   onClick={() => setShowAuthModal(false)}
                   className="inline-flex flex-1 items-center justify-center rounded-full border-[2px] border-[#BC5224] bg-white px-5 py-3 text-sm font-medium text-[#BC5224] transition-colors hover:bg-[#EAE2D6]"
                 >
@@ -1487,7 +1540,7 @@ export default function Cerita() {
                 </Link>
 
                 <Link
-                  href="/login?callbackUrl=%2Fcerita&reason=catatan"
+                  href="/login?callbackUrl=%2Fcerita%3FrestoreDraft%3D1&reason=catatan"
                   onClick={() => setShowAuthModal(false)}
                   className="inline-flex flex-1 items-center justify-center rounded-full bg-[#BC5224] px-5 py-3 text-sm font-medium text-white transition-colors hover:bg-[#A3451C]"
                 >

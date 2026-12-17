@@ -81,6 +81,19 @@ const CARD_COLORS: { value: CardColor; label: string; color: string }[] = [
 ];
 
 const GUEST_NOTES_KEY = 'lelahkah_notes_guest';
+const GUEST_EDITOR_DRAFT_KEY = 'lelahkah_editor_draft_guest';
+const EDITOR_ACTIVE_KEY = 'lelahkah_editor_active';
+
+// Catatan baru dari modal home menggantikan draf editor lama yang mungkin
+// belum selesai, agar pengguna tidak diarahkan ke catatan lama di /cerita.
+function clearPendingEditorDraft() {
+  try {
+    localStorage.removeItem(GUEST_EDITOR_DRAFT_KEY);
+    sessionStorage.removeItem(EDITOR_ACTIVE_KEY);
+  } catch {
+    // Abaikan jika storage dibatasi
+  }
+}
 
 function getWibGreeting(): string {
   const hourString = new Intl.DateTimeFormat('en-US', {
@@ -286,6 +299,7 @@ export default function Home() {
         setNewContent('');
         setNewColor('orange');
         setIsModalOpen(false);
+        clearPendingEditorDraft();
         router.push('/cerita');
         return;
       }
@@ -317,6 +331,7 @@ export default function Home() {
       setNewContent('');
       setNewColor('orange');
       setIsModalOpen(false);
+      clearPendingEditorDraft();
 
       router.push('/cerita');
       router.refresh();

@@ -123,7 +123,11 @@ export default function Navbar() {
   const handleAuthClick = () => {
     closeAll();
     if (pathname !== '/login' && pathname !== '/register') {
-      router.push(`/login?callbackUrl=${encodeURIComponent(pathname)}`);
+      // Saat masuk/daftar dari halaman cerita, minta editor memulihkan draf
+      // catatan yang sedang ditulis setelah proses autentikasi selesai.
+      const callbackUrl =
+        pathname === '/cerita' ? '/cerita?restoreDraft=1' : pathname;
+      router.push(`/login?callbackUrl=${encodeURIComponent(callbackUrl)}`);
     } else {
       router.push('/login');
     }
