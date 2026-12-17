@@ -3,9 +3,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
-import { Filter, Heart, MapPin, Navigation, Search, X } from 'lucide-react';
+import { Heart, MapPin, Navigation, Search, X } from 'lucide-react';
 import { getActiveQuietPlaces } from '@/lib/queries/tempattenang';
 import { QuietPlaceCard, QuietPlaceItem } from '@/components/tempattenangcard';
+import { ChecklistFilterPopup } from '@/components/checklist-filter-popup';
 
 const QuietPlacesMap = dynamic(() => import('@/components/QuietPlacesMap'), {
   ssr: false,
@@ -16,10 +17,18 @@ const QuietPlacesMap = dynamic(() => import('@/components/QuietPlacesMap'), {
 
 const FAVORITE_QUIET_PLACES_KEY = 'lelahkah_favorite_quiet_places';
 const SESSION_QUIET_LOCATION_KEY = 'lelahkah_quiet_session_location';
+const GPS_LOCATION_FILTER = '__gps_current__';
 const MAX_NEARBY_KM = 25;
 
+const NOISE_FILTER_OPTIONS = [
+  { value: 'very_low', label: 'Sangat Hening' },
+  { value: 'low', label: 'Tenang' },
+  { value: 'moderate', label: 'Sedang' },
+];
+
 interface SavedSessionLocation {
-  selectedCity: string;
+  selectedLocations: string[];
+  showAllLocations: boolean;
   userCoords: { lat: number; lng: number } | null;
   detectedRegionLabel: string | null;
 }
@@ -86,7 +95,10 @@ function formatGeolocationError(err: GeolocationPositionError): string {
 export default function TempatTenangContent() {
   const router = useRouter();
   const [places, setPlaces] = useState<QuietPlaceItem[]>([]);
-  const [selectedCity, setSelectedCity] = useState<string>('');
+  const [selectedLocations, setSelectedLocations] = useState<string[]>([]);
+  const [showAllLocations, setShowAllLocations] = useState<boolean>(false);
+  const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
+  const [selectedNoiseLevels, setSelectedNoiseLevels] = useState<string[]>([]);
   const [userCoords, setUserCoords] = useState<{
     lat: number;
     lng: number;
@@ -103,13 +115,15 @@ export default function TempatTenangContent() {
   const [loading, setLoading] = useState(true);
 
   const watchIdRef = useRef<number | null>(null);
-  const selectedCityRef = useRef<string>('');
+  const selectedLocationsRef = useRef<string[]>([]);
+  const showAllLocationsRef = useRef<boolean>(false);
   const detectedRegionRef = useRef<string | null>(null);
 
   useEffect(() => {
-    selectedCityRef.current = selectedCity;
+    selectedLocationsRef.current = selectedLocations;
+    showAllLocationsRef.current = showAllLocations;
     detectedRegionRef.current = detectedRegionLabel;
-  }, [selectedCity, detectedRegionLabel]);
+  }, [selectedLocations, showAllLocations, detectedRegionLabel]);
 
   const saveSessionLocation = (payload: SavedSessionLocation) => {
     try {
@@ -140,7 +154,8 @@ export default function TempatTenangContent() {
         };
         setUserCoords(liveCoords);
         saveSessionLocation({
-          selectedCity: selectedCityRef.current,
+          selectedLocations: selectedLocationsRef.current,
+          showAllLocations: showAllLocationsRef.current,
           userCoords: liveCoords,
           detectedRegionLabel: detectedRegionRef.current,
         });
@@ -168,11 +183,37 @@ export default function TempatTenangContent() {
       try {
         const raw = sessionStorage.getItem(SESSION_QUIET_LOCATION_KEY);
         if (!raw) return;
-        const parsed = JSON.parse(raw) as SavedSessionLocation;
-        if (parsed.selectedCity) {
-          setSelectedCity(parsed.selectedCity);
-          selectedCityRef.current = parsed.selectedCity;
+        const parsed = JSON.parse(raw) as Partial<SavedSessionLocation> & {
+          selectedCity?: string;
+        };
+
+        let restoredLocations: string[] = [];
+        if (Array.isArray(parsed.selectedLocations)) {
+          restoredLocations = parsed.selectedLocations.filter(
+            (value): value is string => typeof value === 'string'
+          );
+        } else if (
+          typeof parsed.selectedCity === 'string' &&
+          parsed.selectedCity &&
+          parsed.selectedCity !== 'all' &&
+          parsed.selectedCity !== 'gps_current'
+        ) {
+          restoredLocations = [parsed.selectedCity];
+        } else if (
+          parsed.selectedCity === 'gps_current' &&
+          parsed.userCoords
+        ) {
+          restoredLocations = [GPS_LOCATION_FILTER];
         }
+
+        const restoredShowAll =
+          Boolean(parsed.showAllLocations) || parsed.selectedCity === 'all';
+
+        setSelectedLocations(restoredLocations);
+        selectedLocationsRef.current = restoredLocations;
+        setShowAllLocations(restoredShowAll);
+        showAllLocationsRef.current = restoredShowAll;
+
         if (parsed.detectedRegionLabel) {
           setDetectedRegionLabel(parsed.detectedRegionLabel);
           detectedRegionRef.current = parsed.detectedRegionLabel;
@@ -249,9 +290,39 @@ export default function TempatTenangContent() {
     return Array.from(unique).sort();
   }, [places]);
 
+  const categories = useMemo(() => {
+    const unique = new Set<string>();
+    places.forEach((p) => {
+      const category = p.quiet_places?.place_category;
+      if (category) unique.add(category);
+    });
+    return Array.from(unique).sort();
+  }, [places]);
+
+  const locationOptions = useMemo(
+    () => [
+      {
+        value: GPS_LOCATION_FILTER,
+        label: detectedRegionLabel
+          ? `Lokasi Saya (${detectedRegionLabel})`
+          : 'Lokasi Saya (GPS)',
+      },
+      ...cities.map((city) => ({ value: city, label: city })),
+    ],
+    [cities, detectedRegionLabel]
+  );
+
+  const categoryOptions = useMemo(
+    () => categories.map((category) => ({ value: category, label: category })),
+    [categories]
+  );
+
   const handleDetectLocation = () => {
     if (!navigator.geolocation) {
       setLocationError('Browser kamu tidak mendukung deteksi lokasi GPS.');
+      setSelectedLocations((prev) =>
+        prev.filter((value) => value !== GPS_LOCATION_FILTER)
+      );
       return;
     }
 
@@ -289,10 +360,12 @@ export default function TempatTenangContent() {
         }
 
         setShowFavoritesOnly(false);
+        setShowAllLocations(false);
         setDetectedRegionLabel(label);
-        setSelectedCity('gps_current');
+        setSelectedLocations([GPS_LOCATION_FILTER]);
         saveSessionLocation({
-          selectedCity: 'gps_current',
+          selectedLocations: [GPS_LOCATION_FILTER],
+          showAllLocations: false,
           userCoords: coords,
           detectedRegionLabel: label,
         });
@@ -300,6 +373,9 @@ export default function TempatTenangContent() {
       },
       (err) => {
         setLocationError(formatGeolocationError(err));
+        setSelectedLocations((prev) =>
+          prev.filter((value) => value !== GPS_LOCATION_FILTER)
+        );
         setLocating(false);
       },
       { enableHighAccuracy: false, maximumAge: 30000, timeout: 15000 }
@@ -323,7 +399,8 @@ export default function TempatTenangContent() {
         setUserCoords(coords);
         startLivePositionWatch();
         saveSessionLocation({
-          selectedCity,
+          selectedLocations,
+          showAllLocations,
           userCoords: coords,
           detectedRegionLabel,
         });
@@ -335,40 +412,118 @@ export default function TempatTenangContent() {
     );
   };
 
+  const handleLocationFilterChange = (values: string[]) => {
+    const hadGps = selectedLocations.includes(GPS_LOCATION_FILTER);
+    const wantsGps = values.includes(GPS_LOCATION_FILTER);
+
+    let nextLocations = values;
+    if (wantsGps && !hadGps) {
+      nextLocations = [GPS_LOCATION_FILTER];
+    } else if (wantsGps && hadGps && values.length > 1) {
+      nextLocations = values.filter((value) => value !== GPS_LOCATION_FILTER);
+    }
+
+    setShowFavoritesOnly(false);
+    setShowAllLocations(false);
+
+    if (nextLocations.includes(GPS_LOCATION_FILTER)) {
+      setSelectedLocations(nextLocations);
+      if (!hadGps) {
+        handleDetectLocation();
+      }
+      return;
+    }
+
+    setSelectedLocations(nextLocations);
+    setDetectedRegionLabel(null);
+    saveSessionLocation({
+      selectedLocations: nextLocations,
+      showAllLocations: false,
+      userCoords,
+      detectedRegionLabel: null,
+    });
+  };
+
+  const resetQuietFilters = () => {
+    setSelectedLocations([]);
+    setSelectedCategories([]);
+    setSelectedNoiseLevels([]);
+    setShowAllLocations(true);
+    setDetectedRegionLabel(null);
+    saveSessionLocation({
+      selectedLocations: [],
+      showAllLocations: true,
+      userCoords,
+      detectedRegionLabel: null,
+    });
+  };
+
   const trimmedQuery = searchQuery.trim().toLowerCase();
   const hasActiveSearch = trimmedQuery.length > 0;
+
+  const manualSelectedCities = selectedLocations.filter(
+    (value) => value !== GPS_LOCATION_FILTER
+  );
+  const isGpsLocationActive = selectedLocations.includes(GPS_LOCATION_FILTER);
+  const hasNonLocationFilters =
+    selectedCategories.length > 0 || selectedNoiseLevels.length > 0;
   const hasActiveView =
-    showFavoritesOnly || selectedCity !== '' || hasActiveSearch;
-
-  const matchesSearchQuery = (p: QuietPlaceItem) => {
-    if (!trimmedQuery) return true;
-
-    const searchableText = [
-      p.name,
-      p.address,
-      p.district,
-      extractCityOrRegency(p),
-      p.quiet_places?.place_category,
-      p.quiet_places?.noise_level,
-      p.quiet_places?.ambiance,
-    ]
-      .filter(Boolean)
-      .join(' ')
-      .toLowerCase();
-
-    return searchableText.includes(trimmedQuery);
-  };
+    showFavoritesOnly ||
+    selectedLocations.length > 0 ||
+    showAllLocations ||
+    hasActiveSearch ||
+    hasNonLocationFilters;
 
   const filteredPlaces = useMemo(() => {
     if (!hasActiveView) return [];
 
+    const matchesSearchQuery = (p: QuietPlaceItem) => {
+      if (!trimmedQuery) return true;
+
+      const searchableText = [
+        p.name,
+        p.address,
+        p.district,
+        extractCityOrRegency(p),
+        p.quiet_places?.place_category,
+        p.quiet_places?.noise_level,
+        p.quiet_places?.ambiance,
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+
+      return searchableText.includes(trimmedQuery);
+    };
+
+    const matchesPlaceFilters = (p: QuietPlaceItem) => {
+      if (!matchesSearchQuery(p)) return false;
+
+      if (
+        selectedCategories.length > 0 &&
+        !selectedCategories.includes(p.quiet_places?.place_category || '')
+      ) {
+        return false;
+      }
+
+      if (
+        selectedNoiseLevels.length > 0 &&
+        !selectedNoiseLevels.includes(p.quiet_places?.noise_level || '')
+      ) {
+        return false;
+      }
+
+      return true;
+    };
+
     if (showFavoritesOnly) {
       return places.filter(
-        (p) => favoriteIds.includes(p.id) && matchesSearchQuery(p)
+        (p) => favoriteIds.includes(p.id) && matchesPlaceFilters(p)
       );
     }
 
-    if (selectedCity === 'gps_current' && userCoords) {
+    if (isGpsLocationActive) {
+      if (!userCoords) return [];
       return places
         .filter((p) => {
           if (!p.lat || !p.lng) return false;
@@ -379,7 +534,7 @@ export default function TempatTenangContent() {
             p.lng
           );
           if (dist > MAX_NEARBY_KM) return false;
-          return matchesSearchQuery(p);
+          return matchesPlaceFilters(p);
         })
         .sort(
           (a, b) =>
@@ -390,23 +545,30 @@ export default function TempatTenangContent() {
 
     return places.filter((p) => {
       if (
-        selectedCity &&
-        selectedCity !== 'all' &&
-        extractCityOrRegency(p) !== selectedCity
+        manualSelectedCities.length > 0 &&
+        !manualSelectedCities.includes(extractCityOrRegency(p))
       ) {
         return false;
       }
-      return matchesSearchQuery(p);
+      return matchesPlaceFilters(p);
     });
   }, [
     places,
     hasActiveView,
     showFavoritesOnly,
     favoriteIds,
-    selectedCity,
+    isGpsLocationActive,
+    manualSelectedCities,
     userCoords,
     trimmedQuery,
+    selectedCategories,
+    selectedNoiseLevels,
   ]);
+
+  const quietFilterCount =
+    selectedLocations.length +
+    selectedCategories.length +
+    selectedNoiseLevels.length;
 
   const handleOpenPlaceDetail = (place: QuietPlaceItem) => {
     if (userCoords) {
@@ -439,13 +601,19 @@ export default function TempatTenangContent() {
                 ? `Menampilkan ${filteredPlaces.length} tempat tenang yang kamu simpan ke favorit.`
                 : hasActiveSearch
                 ? `Menampilkan ${filteredPlaces.length} hasil pencarian untuk "${searchQuery.trim()}"`
-                : selectedCity === 'gps_current' && detectedRegionLabel
-                ? `Menampilkan rekomendasi tempat tenang di sekitar ${detectedRegionLabel}`
-                : selectedCity && selectedCity !== 'all'
-                ? `Menampilkan rekomendasi tempat tenang di sekitar ${selectedCity}`
-                : selectedCity === 'all'
+                : isGpsLocationActive
+                ? detectedRegionLabel
+                  ? `Menampilkan rekomendasi tempat tenang di sekitar ${detectedRegionLabel}`
+                  : 'Menampilkan rekomendasi tempat tenang di sekitar lokasimu.'
+                : manualSelectedCities.length === 1
+                ? `Menampilkan rekomendasi tempat tenang di ${manualSelectedCities[0]}`
+                : manualSelectedCities.length > 1
+                ? `Menampilkan rekomendasi tempat tenang di ${manualSelectedCities.length} lokasi pilihan`
+                : showAllLocations
                 ? 'Menampilkan semua rekomendasi tempat tenang yang tersedia.'
-                : 'Pilih Kota/Kabupaten atau deteksi lokasimu saat ini untuk menemukan ruang tenang di sekitarmu.'}
+                : hasNonLocationFilters
+                ? `Menampilkan ${filteredPlaces.length} tempat tenang sesuai filter yang dipilih.`
+                : 'Pilih lokasi melalui tombol Filter atau deteksi lokasimu saat ini untuk menemukan ruang tenang di sekitarmu.'}
             </p>
           </div>
 
@@ -475,39 +643,35 @@ export default function TempatTenangContent() {
                 </span>
               </button>
 
-              {/* Dropdown Pilih Kota / Kabupaten */}
-              <div className="relative inline-flex flex-1 sm:flex-none sm:w-64 min-w-0 items-center">
-                <Filter className="w-3.5 h-3.5 text-[#5C534A] absolute left-3.5 pointer-events-none" />
-                <select
-                  value={showFavoritesOnly ? '' : selectedCity}
-                  onChange={(e) => {
-                    const nextCity = e.target.value;
-                    setShowFavoritesOnly(false);
-                    setSelectedCity(nextCity);
-                    saveSessionLocation({
-                      selectedCity: nextCity,
-                      userCoords,
-                      detectedRegionLabel:
-                        nextCity === 'gps_current' ? detectedRegionLabel : null,
-                    });
-                  }}
-                  aria-label="Pilih Kota atau Kabupaten"
-                  className="w-full min-w-0 pl-9 pr-8 py-2 rounded-xl text-xs font-medium bg-[#FAF7F2] text-[#2C241E] border border-[#DED5C3] focus:outline-none focus:border-[#B64918] cursor-pointer"
-                >
-                  <option value="">-- Pilih Kota / Kabupaten --</option>
-                  {userCoords && (
-                    <option value="gps_current">
-                      Lokasi Saya ({detectedRegionLabel || 'GPS Aktif'})
-                    </option>
-                  )}
-                  {cities.map((city) => (
-                    <option key={city} value={city}>
-                      {city}
-                    </option>
-                  ))}
-                  <option value="all">Semua Kota / Kabupaten</option>
-                </select>
-              </div>
+              <ChecklistFilterPopup
+                label="Filter Tempat Tenang"
+                activeCount={quietFilterCount}
+                onReset={resetQuietFilters}
+                className="flex-1 sm:flex-none"
+                groups={[
+                  {
+                    key: 'location',
+                    label: 'Lokasi',
+                    options: locationOptions,
+                    selected: selectedLocations,
+                    onChange: handleLocationFilterChange,
+                  },
+                  {
+                    key: 'category',
+                    label: 'Jenis Tempat Tenang',
+                    options: categoryOptions,
+                    selected: selectedCategories,
+                    onChange: setSelectedCategories,
+                  },
+                  {
+                    key: 'noise',
+                    label: 'Tingkat Kebisingan',
+                    options: NOISE_FILTER_OPTIONS,
+                    selected: selectedNoiseLevels,
+                    onChange: setSelectedNoiseLevels,
+                  },
+                ]}
+              />
             </div>
 
             {/* Kotak Pencarian (Search) */}
@@ -567,7 +731,7 @@ export default function TempatTenangContent() {
             </button>
           </div>
         </div>
-      ) : loading ? (
+      ) : loading || locating ? (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           {[1, 2, 3, 4].map((n) => (
             <div
@@ -583,8 +747,10 @@ export default function TempatTenangContent() {
               ? 'Belum ada tempat tenang yang disimpan ke favorit'
               : hasActiveSearch
               ? `Tempat tenang dengan kata kunci "${searchQuery.trim()}" tidak ditemukan`
-              : selectedCity === 'gps_current' && detectedRegionLabel
+              : isGpsLocationActive && detectedRegionLabel
               ? `Belum ada data tempat tenang untuk wilayah ${detectedRegionLabel}`
+              : hasNonLocationFilters
+              ? 'Belum ada tempat tenang yang sesuai dengan filter yang dipilih'
               : 'Belum ada data tempat tenang di wilayah yang dipilih'}
           </p>
           <p className="text-sm text-[#5C534A] mt-2 max-w-md mx-auto">
@@ -592,6 +758,8 @@ export default function TempatTenangContent() {
               ? 'Klik ikon hati pada kartu tempat tenang atau tombol "Simpan ke favorit" di halaman detail untuk menyimpannya di sini.'
               : hasActiveSearch
               ? 'Coba periksa ejaan kata kunci atau tampilkan semua tempat tenang yang tersedia.'
+              : hasNonLocationFilters
+              ? 'Coba ubah atau reset pilihan filter untuk melihat tempat tenang lainnya.'
               : 'Saat ini rekomendasi tempat tenang pada database kami belum mencakup area tersebut. Kamu bisa memilih Kota/Kabupaten lain yang tersedia.'}
           </p>
           <button
@@ -599,9 +767,14 @@ export default function TempatTenangContent() {
             onClick={() => {
               setShowFavoritesOnly(false);
               setSearchQuery('');
-              setSelectedCity('all');
+              setSelectedLocations([]);
+              setShowAllLocations(true);
+              setSelectedCategories([]);
+              setSelectedNoiseLevels([]);
+              setDetectedRegionLabel(null);
               saveSessionLocation({
-                selectedCity: 'all',
+                selectedLocations: [],
+                showAllLocations: true,
                 userCoords,
                 detectedRegionLabel: null,
               });
