@@ -47,6 +47,180 @@ const NOISE_LABELS: Record<string, string> = {
   moderate: 'Sedang',
 };
 
+const MAX_PHOTO_FILE_SIZE = 5 * 1024 * 1024;
+const MAX_PHOTO_DIMENSION = 1280;
+
+function fileToCompressedDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const objectUrl = URL.createObjectURL(file);
+    const image = new Image();
+
+    image.onload = () => {
+      try {
+        const sourceWidth = image.naturalWidth || image.width;
+        const sourceHeight = image.naturalHeight || image.height;
+        const scale = Math.min(
+          1,
+          MAX_PHOTO_DIMENSION / Math.max(sourceWidth, sourceHeight)
+        );
+        const width = Math.max(1, Math.round(sourceWidth * scale));
+        const height = Math.max(1, Math.round(sourceHeight * scale));
+
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+
+        const ctx = canvas.getContext('2d');
+        if (!ctx) throw new Error('Canvas tidak tersedia');
+
+        // Beri latar putih agar PNG transparan tidak berubah menjadi hitam.
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, width, height);
+        ctx.drawImage(image, 0, 0, width, height);
+
+        resolve(canvas.toDataURL('image/jpeg', 0.82));
+      } catch (error) {
+        reject(error);
+      } finally {
+        URL.revokeObjectURL(objectUrl);
+      }
+    };
+
+    image.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      reject(new Error('Gagal memuat gambar'));
+    };
+
+    image.src = objectUrl;
+  });
+}
+
+interface PhotoInputProps {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+}
+
+function PhotoInput({ label, value, onChange }: PhotoInputProps) {
+  const [isProcessing, setIsProcessing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const isEmbeddedPhoto = value.startsWith('data:');
+
+  const handleFileChange = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    if (!file.type.startsWith('image/')) {
+      setError('File harus berupa gambar (JPG, PNG, WEBP, dll).');
+      return;
+    }
+
+    if (file.size > MAX_PHOTO_FILE_SIZE) {
+      setError('Ukuran foto maksimal 5 MB.');
+      return;
+    }
+
+    setIsProcessing(true);
+    setError(null);
+
+    try {
+      const dataUrl = await fileToCompressedDataUrl(file);
+      onChange(dataUrl);
+    } catch {
+      setError('Gagal memproses foto. Silakan coba foto lain.');
+    } finally {
+      setIsProcessing(false);
+    }
+  };
+
+  return (
+    <div className="md:col-span-2">
+      <label className="font-semibold block mb-1">{label}</label>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
+        <div className="flex h-24 w-36 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-[#DED5C3] bg-white">
+          {value ? (
+            <img
+              src={value}
+              alt="Pratinjau foto"
+              className="h-full w-full object-cover"
+            />
+          ) : (
+            <span className="px-2 text-center text-[10px] text-[#8C7B70]">
+              Belum ada foto
+            </span>
+          )}
+        </div>
+
+        <div className="flex-1 space-y-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <label
+              className={`inline-flex items-center justify-center rounded-xl px-4 py-2 text-xs font-medium text-white transition-colors ${
+                isProcessing
+                  ? 'cursor-wait bg-[#B64918]/60'
+                  : 'cursor-pointer bg-[#B64918] hover:bg-[#9A3C12]'
+              }`}
+            >
+              {isProcessing
+                ? 'Memproses...'
+                : value
+                  ? 'Ganti Foto'
+                  : 'Pilih Foto'}
+              <input
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={handleFileChange}
+                disabled={isProcessing}
+              />
+            </label>
+
+            {value && !isProcessing && (
+              <button
+                type="button"
+                onClick={() => {
+                  onChange('');
+                  setError(null);
+                }}
+                className="rounded-xl border border-[#DED5C3] px-4 py-2 text-xs text-[#5C4A3E] hover:bg-[#F0E8DA] cursor-pointer"
+              >
+                Hapus Foto
+              </button>
+            )}
+          </div>
+
+          <input
+            type="url"
+            value={isEmbeddedPhoto ? '' : value}
+            onChange={(e) => onChange(e.target.value)}
+            placeholder={
+              isEmbeddedPhoto
+                ? 'Foto dari perangkat aktif. Tempel URL untuk mengganti.'
+                : 'Atau tempel URL foto di sini...'
+            }
+            className="w-full p-2.5 rounded-xl bg-white border border-[#DED5C3]"
+          />
+
+          <p className="text-[10px] leading-relaxed text-[#8C7B70]">
+            {isEmbeddedPhoto
+              ? 'Foto diunggah dari perangkat dan otomatis diperkecil.'
+              : 'PNG/JPG/WEBP maksimal 5 MB. Foto akan otomatis diperkecil.'}
+          </p>
+
+          {error && (
+            <p role="alert" className="text-[10px] text-[#9E3223]">
+              {error}
+            </p>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function AdminDashboard() {
   const supabase = createClient();
   const router = useRouter();
@@ -99,6 +273,7 @@ export default function AdminDashboard() {
     city: 'Kota Semarang',
     district: '',
     address: '',
+    image_url: '',
     lat: '',
     lng: '',
     phone: '',
@@ -119,6 +294,7 @@ export default function AdminDashboard() {
     city: 'Kota Semarang',
     district: '',
     address: '',
+    image_url: '',
     lat: '',
     lng: '',
     phone: '',
@@ -347,6 +523,7 @@ export default function AdminDashboard() {
       city: 'Kota Semarang',
       district: '',
       address: '',
+      image_url: '',
       lat: '',
       lng: '',
       phone: '',
@@ -373,6 +550,7 @@ export default function AdminDashboard() {
       city: item.city || 'Kota Semarang',
       district: item.district || '',
       address: item.address || '',
+      image_url: item.image_url || '',
       lat: item.lat ? String(item.lat) : '',
       lng: item.lng ? String(item.lng) : '',
       phone: item.phone || '',
@@ -405,6 +583,7 @@ export default function AdminDashboard() {
       city: clinicForm.city,
       district: clinicForm.district || null,
       address: clinicForm.address,
+      image_url: clinicForm.image_url.trim() || null,
       lat: clinicForm.lat ? parseFloat(clinicForm.lat) : null,
       lng: clinicForm.lng ? parseFloat(clinicForm.lng) : null,
       phone: clinicForm.phone || null,
@@ -487,6 +666,7 @@ export default function AdminDashboard() {
       city: 'Kota Semarang',
       district: '',
       address: '',
+      image_url: '',
       lat: '',
       lng: '',
       phone: '',
@@ -510,6 +690,7 @@ export default function AdminDashboard() {
       city: item.city || 'Kota Semarang',
       district: item.district || '',
       address: item.address || '',
+      image_url: item.image_url || '',
       lat: item.lat ? String(item.lat) : '',
       lng: item.lng ? String(item.lng) : '',
       phone: item.phone || '',
@@ -544,6 +725,7 @@ export default function AdminDashboard() {
       city: quietForm.city.trim(),
       district: quietForm.district.trim() || null,
       address: quietForm.address.trim(),
+      image_url: quietForm.image_url.trim() || null,
       lat: parsedLat,
       lng: parsedLng,
       phone: quietForm.phone.trim() || null,
@@ -1877,6 +2059,13 @@ export default function AdminDashboard() {
                     className="w-full p-2.5 rounded-xl bg-white border border-[#DED5C3]"
                   />
                 </div>
+                <PhotoInput
+                  label="Foto Klinik"
+                  value={clinicForm.image_url}
+                  onChange={(value) =>
+                    setClinicForm((prev) => ({ ...prev, image_url: value }))
+                  }
+                />
                 <div>
                   <label className="font-semibold block mb-1">
                     Latitude (Koordinat)
@@ -2156,6 +2345,13 @@ export default function AdminDashboard() {
                     className="w-full p-2.5 rounded-xl bg-white border border-[#DED5C3]"
                   />
                 </div>
+                <PhotoInput
+                  label="Foto Tempat Tenang"
+                  value={quietForm.image_url}
+                  onChange={(value) =>
+                    setQuietForm((prev) => ({ ...prev, image_url: value }))
+                  }
+                />
                 <div>
                   <label className="font-semibold block mb-1">Latitude</label>
                   <input
