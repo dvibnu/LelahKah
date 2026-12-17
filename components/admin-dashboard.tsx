@@ -41,6 +41,32 @@ interface ClinicOfferingInput {
   is_active: boolean;
 }
 
+interface BeforeVisitItem {
+  title: string;
+  description: string;
+}
+
+const DEFAULT_BEFORE_VISIT: BeforeVisitItem[] = [
+  {
+    title: 'Siapkan Identitas',
+    description:
+      'Bawa KTP/kartu identitas, kartu BPJS, dan surat rujukan faskes pertama bila menggunakan BPJS.',
+  },
+  {
+    title: 'Konfirmasi Jadwal',
+    description:
+      'Hubungi nomor telepon klinik terlebih dahulu untuk memastikan jadwal praktik psikolog atau psikiater pada hari kunjungan.',
+  },
+  {
+    title: 'Catatan Keluhan',
+    description:
+      'Kamu boleh membawa catatan singkat tentang apa yang sedang dirasakan agar lebih mudah bercerita saat sesi berlangsung.',
+  },
+];
+
+const DEFAULT_VISIT_TIPS =
+  'Datang pada pagi hari atau sore menjelang senja di hari kerja untuk mendapatkan suasana paling hening dan nyaman.\nSiapkan earphone, jurnal catatan, atau minuman hangat favoritmu agar waktu jeda terasa lebih menenangkan.';
+
 const NOISE_LABELS: Record<string, string> = {
   very_low: 'Sangat Hening',
   low: 'Tenang',
@@ -73,7 +99,6 @@ function fileToCompressedDataUrl(file: File): Promise<string> {
         const ctx = canvas.getContext('2d');
         if (!ctx) throw new Error('Canvas tidak tersedia');
 
-        // Beri latar putih agar PNG transparan tidak berubah menjadi hitam.
         ctx.fillStyle = '#ffffff';
         ctx.fillRect(0, 0, width, height);
         ctx.drawImage(image, 0, 0, width, height);
@@ -107,9 +132,7 @@ function PhotoInput({ label, value, onChange }: PhotoInputProps) {
 
   const isEmbeddedPhoto = value.startsWith('data:');
 
-  const handleFileChange = async (
-    e: React.ChangeEvent<HTMLInputElement>
-  ) => {
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
@@ -283,6 +306,7 @@ export default function AdminDashboard() {
     bpjs_accepted: false,
     emergency_available: false,
     operating_hours_text: 'Senin - Jumat: 08.00 - 17.00',
+    before_visit_notes: DEFAULT_BEFORE_VISIT.map((item) => ({ ...item })),
   });
   const [selectedOfferings, setSelectedOfferings] = useState<
     Record<string, ClinicOfferingInput>
@@ -305,7 +329,9 @@ export default function AdminDashboard() {
     noise_level: 'low',
     entry_fee_min: '0',
     entry_fee_max: '0',
+    entry_fee_label: 'Gratis',
     best_visit_time: 'Pagi (06.30 - 09.00) atau Sore (16.00 - 17.30)',
+    visit_tips: DEFAULT_VISIT_TIPS,
   });
 
   // Form State: Master Service Catalog
@@ -533,6 +559,7 @@ export default function AdminDashboard() {
       bpjs_accepted: false,
       emergency_available: false,
       operating_hours_text: 'Senin - Jumat: 08.00 - 17.00',
+      before_visit_notes: DEFAULT_BEFORE_VISIT.map((item) => ({ ...item })),
     });
     setSelectedOfferings({});
     setIsClinicModalOpen(true);
@@ -560,6 +587,11 @@ export default function AdminDashboard() {
       bpjs_accepted: item.clinics.bpjs_accepted ?? false,
       emergency_available: item.clinics.emergency_available ?? false,
       operating_hours_text: hoursString,
+      before_visit_notes:
+        Array.isArray(item.clinics.before_visit_notes) &&
+        item.clinics.before_visit_notes.length > 0
+          ? item.clinics.before_visit_notes
+          : DEFAULT_BEFORE_VISIT.map((v) => ({ ...v })),
     });
 
     const mappedOfferings: Record<string, ClinicOfferingInput> = {};
@@ -597,20 +629,36 @@ export default function AdminDashboard() {
       bpjs_accepted: clinicForm.bpjs_accepted,
       emergency_available: clinicForm.emergency_available,
       operating_hours: { jadwal: clinicForm.operating_hours_text },
+      before_visit_notes: clinicForm.before_visit_notes
+        .map((n) => ({
+          title: n.title.trim(),
+          description: n.description.trim(),
+        }))
+        .filter((n) => n.title || n.description),
     };
 
     let targetLocationId = editingClinicId;
 
     if (editingClinicId) {
-      await supabase
+      const { error: locErr } = await supabase
         .from('locations')
         .update(locationPayload)
         .eq('id', editingClinicId);
 
-      await supabase
+      if (locErr) {
+        alert('Gagal memperbarui lokasi klinik: ' + locErr.message);
+        return;
+      }
+
+      const { error: clinicErr } = await supabase
         .from('clinics')
         .update(clinicDetailPayload)
         .eq('location_id', editingClinicId);
+
+      if (clinicErr) {
+        alert('Gagal memperbarui detail klinik: ' + clinicErr.message);
+        return;
+      }
     } else {
       const { data: insertedLoc, error } = await supabase
         .from('locations')
@@ -624,10 +672,16 @@ export default function AdminDashboard() {
       }
       targetLocationId = insertedLoc.id;
 
-      await supabase.from('clinics').insert({
+      const { error: clinicErr } = await supabase.from('clinics').insert({
         location_id: targetLocationId,
         ...clinicDetailPayload,
       });
+
+      if (clinicErr) {
+        await supabase.from('locations').delete().eq('id', targetLocationId);
+        alert('Gagal menyimpan detail klinik: ' + clinicErr.message);
+        return;
+      }
     }
 
     if (targetLocationId) {
@@ -677,7 +731,9 @@ export default function AdminDashboard() {
       noise_level: 'low',
       entry_fee_min: '0',
       entry_fee_max: '0',
+      entry_fee_label: 'Gratis',
       best_visit_time: 'Pagi (06.30 - 09.00) atau Sore (16.00 - 17.30)',
+      visit_tips: DEFAULT_VISIT_TIPS,
     });
     setIsQuietModalOpen(true);
   }
@@ -703,7 +759,9 @@ export default function AdminDashboard() {
       noise_level: qp.noise_level || 'low',
       entry_fee_min: qp.entry_fee_min !== null ? String(qp.entry_fee_min) : '0',
       entry_fee_max: qp.entry_fee_max !== null ? String(qp.entry_fee_max) : '0',
+      entry_fee_label: qp.entry_fee_label || '',
       best_visit_time: qp.best_visit_time || '',
+      visit_tips: Array.isArray(qp.visit_tips) ? qp.visit_tips.join('\n') : '',
     });
     setIsQuietModalOpen(true);
   }
@@ -711,11 +769,18 @@ export default function AdminDashboard() {
   async function handleSaveQuiet(e: React.FormEvent) {
     e.preventDefault();
 
-    const parsedLat = quietForm.lat.trim() !== '' ? parseFloat(quietForm.lat) : null;
-    const parsedLng = quietForm.lng.trim() !== '' ? parseFloat(quietForm.lng) : null;
+    const parsedLat =
+      quietForm.lat.trim() !== '' ? parseFloat(quietForm.lat) : null;
+    const parsedLng =
+      quietForm.lng.trim() !== '' ? parseFloat(quietForm.lng) : null;
 
-    if ((quietForm.lat.trim() !== '' && Number.isNaN(parsedLat)) || (quietForm.lng.trim() !== '' && Number.isNaN(parsedLng))) {
-      alert('Format Latitude atau Longitude tidak valid. Gunakan angka desimal, contoh: -7.0512');
+    if (
+      (quietForm.lat.trim() !== '' && Number.isNaN(parsedLat)) ||
+      (quietForm.lng.trim() !== '' && Number.isNaN(parsedLng))
+    ) {
+      alert(
+        'Format Latitude atau Longitude tidak valid. Gunakan angka desimal, contoh: -7.0512'
+      );
       return;
     }
 
@@ -739,6 +804,11 @@ export default function AdminDashboard() {
       .map((t) => t.trim())
       .filter(Boolean);
 
+    const tipsArray = quietForm.visit_tips
+      .split('\n')
+      .map((t) => t.trim())
+      .filter(Boolean);
+
     const quietDetailPayload = {
       place_category: quietForm.place_category,
       ambiance_tags: tagsArray,
@@ -747,7 +817,9 @@ export default function AdminDashboard() {
         quietForm.entry_fee_min !== '' ? Number(quietForm.entry_fee_min) : 0,
       entry_fee_max:
         quietForm.entry_fee_max !== '' ? Number(quietForm.entry_fee_max) : 0,
+      entry_fee_label: quietForm.entry_fee_label.trim() || null,
       best_visit_time: quietForm.best_visit_time.trim() || null,
+      visit_tips: tipsArray,
       last_verified_at: new Date().toISOString(),
     };
 
@@ -779,7 +851,10 @@ export default function AdminDashboard() {
         .single();
 
       if (locErr || !insertedLoc) {
-        alert('Gagal menyimpan lokasi tempat tenang: ' + (locErr?.message || 'Data tidak dikembalikan'));
+        alert(
+          'Gagal menyimpan lokasi tempat tenang: ' +
+            (locErr?.message || 'Data tidak dikembalikan')
+        );
         return;
       }
 
@@ -789,7 +864,6 @@ export default function AdminDashboard() {
       });
 
       if (qpErr) {
-        // Rollback baris locations jika insert ke quiet_places gagal
         await supabase.from('locations').delete().eq('id', insertedLoc.id);
         alert('Gagal menyimpan detail tempat tenang: ' + qpErr.message);
         return;
@@ -1029,7 +1103,6 @@ export default function AdminDashboard() {
               isMobileSidebarOpen ? 'block' : 'hidden'
             } lg:block w-full lg:w-64 shrink-0 bg-[#FAF7F2] border border-[#E5DEC9] rounded-3xl p-4 shadow-xs lg:sticky lg:top-6`}
           >
-            {/* Brand & Identitas Panel di Sidebar */}
             <div className="px-3 py-3 border-b border-[#E5DEC9] mb-3">
               <img
                 src="/logo.png"
@@ -1044,7 +1117,6 @@ export default function AdminDashboard() {
               </h2>
             </div>
 
-            {/* Menu Navigasi */}
             <nav className="space-y-1.5">
               {sidebarItems.map((item) => {
                 const isActive = activeMenu === item.id;
@@ -1079,7 +1151,6 @@ export default function AdminDashboard() {
               })}
             </nav>
 
-            {/* Quick Action Tambah Data */}
             <div className="mt-5 pt-4 border-t border-[#E5DEC9] space-y-2">
               <p className="px-2 text-[11px] font-semibold text-[#6E5D55] uppercase tracking-wider">
                 Aksi Cepat
@@ -1102,7 +1173,6 @@ export default function AdminDashboard() {
               </button>
             </div>
 
-            {/* Info Admin & Tombol Logout */}
             <div className="mt-5 pt-4 border-t border-[#E5DEC9] space-y-2">
               <div className="flex items-center gap-2 px-3 py-1.5 text-xs text-[#5C4D46]">
                 <User className="w-3.5 h-3.5 text-[#B64918] shrink-0" />
@@ -1123,12 +1193,9 @@ export default function AdminDashboard() {
           {/* KONTEN UTAMA KANAN                         */}
           {/* ========================================== */}
           <main className="flex-1 w-full min-w-0">
-            {/* ======================================== */}
-            {/* MENU 1: DASHBOARD & GRAFIK               */}
-            {/* ======================================== */}
+            {/* MENU 1: DASHBOARD & GRAFIK */}
             {activeMenu === 'dashboard' && (
               <div className="space-y-6">
-                {/* Header Dashboard */}
                 <div className="bg-[#FAF7F2] border border-[#E5DEC9] rounded-3xl p-6 md:p-8">
                   <span className="inline-block text-xs font-semibold px-3 py-1 rounded-full bg-[#B64918]/10 text-[#B64918] mb-2">
                     Ringkasan Ekosistem
@@ -1142,7 +1209,6 @@ export default function AdminDashboard() {
                   </p>
                 </div>
 
-                {/* 3 Kartu Statistik Utama */}
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                   <div className="p-5 rounded-2xl bg-[#FAF7F2] border border-[#E5DEC9]">
                     <div className="flex items-center justify-between">
@@ -1196,9 +1262,7 @@ export default function AdminDashboard() {
                   </div>
                 </div>
 
-                {/* Baris Grafik 1: Sebaran Wilayah & Komposisi Layanan */}
                 <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
-                  {/* Grafik Batang: Sebaran Lokasi per Kota / Kabupaten */}
                   <div className="xl:col-span-2 p-6 rounded-3xl bg-[#FAF7F2] border border-[#E5DEC9]">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-5">
                       <div>
@@ -1271,7 +1335,6 @@ export default function AdminDashboard() {
                     )}
                   </div>
 
-                  {/* Grafik Cakupan BPJS, Darurat & Jenis Fasilitas Klinik */}
                   <div className="p-6 rounded-3xl bg-[#FAF7F2] border border-[#E5DEC9] flex flex-col justify-between">
                     <div>
                       <h3 className="font-serif text-xl text-[#2C241E] flex items-center gap-2">
@@ -1369,7 +1432,6 @@ export default function AdminDashboard() {
                   </div>
                 </div>
 
-                {/* Baris Grafik 2: Kategori Tempat Tenang */}
                 <div className="p-6 rounded-3xl bg-[#FAF7F2] border border-[#E5DEC9]">
                   <h3 className="font-serif text-xl text-[#2C241E] flex items-center gap-2">
                     <Trees className="w-4 h-4 text-[#74815F]" />
@@ -1409,9 +1471,7 @@ export default function AdminDashboard() {
               </div>
             )}
 
-            {/* ======================================== */}
-            {/* MENU 2: DAFTAR KLINIK + SEARCH & FILTER  */}
-            {/* ======================================== */}
+            {/* MENU 2: DAFTAR KLINIK */}
             {activeMenu === 'clinics' && (
               <div className="space-y-5">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-[#FAF7F2] border border-[#E5DEC9] rounded-3xl p-6">
@@ -1435,7 +1495,6 @@ export default function AdminDashboard() {
                   </button>
                 </div>
 
-                {/* Bar Search & Multi-Filter Klinik */}
                 <div className="bg-[#FAF7F2] border border-[#E5DEC9] rounded-2xl p-4 space-y-3">
                   <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
                     <div className="relative md:col-span-2">
@@ -1543,7 +1602,6 @@ export default function AdminDashboard() {
                   </div>
                 </div>
 
-                {/* Tabel Klinik */}
                 <div className="bg-[#FAF7F2] border border-[#E5DEC9] rounded-2xl overflow-hidden">
                   <div className="overflow-x-auto">
                     <table className="w-full text-left border-collapse">
@@ -1660,9 +1718,7 @@ export default function AdminDashboard() {
               </div>
             )}
 
-            {/* ======================================== */}
-            {/* MENU 3: TEMPAT TENANG + SEARCH & FILTER  */}
-            {/* ======================================== */}
+            {/* MENU 3: TEMPAT TENANG */}
             {activeMenu === 'quiet_places' && (
               <div className="space-y-5">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-[#FAF7F2] border border-[#E5DEC9] rounded-3xl p-6">
@@ -1686,7 +1742,6 @@ export default function AdminDashboard() {
                   </button>
                 </div>
 
-                {/* Bar Search & Multi-Filter Tempat Tenang */}
                 <div className="bg-[#FAF7F2] border border-[#E5DEC9] rounded-2xl p-4 space-y-3">
                   <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
                     <div className="relative md:col-span-2">
@@ -1777,7 +1832,6 @@ export default function AdminDashboard() {
                   </div>
                 </div>
 
-                {/* Tabel Tempat Tenang */}
                 <div className="bg-[#FAF7F2] border border-[#E5DEC9] rounded-2xl overflow-hidden">
                   <div className="overflow-x-auto">
                     <table className="w-full text-left border-collapse">
@@ -1879,9 +1933,7 @@ export default function AdminDashboard() {
               </div>
             )}
 
-            {/* ======================================== */}
-            {/* MENU 4: KATALOG LAYANAN                  */}
-            {/* ======================================== */}
+            {/* MENU 4: KATALOG LAYANAN */}
             {activeMenu === 'services' && (
               <div className="space-y-5">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-[#FAF7F2] border border-[#E5DEC9] rounded-3xl p-6">
@@ -1909,7 +1961,6 @@ export default function AdminDashboard() {
                   </button>
                 </div>
 
-                {/* Search Katalog Layanan */}
                 <div className="bg-[#FAF7F2] border border-[#E5DEC9] rounded-2xl p-4">
                   <div className="relative max-w-md">
                     <Search className="w-4 h-4 text-[#5C534A] absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -1964,7 +2015,7 @@ export default function AdminDashboard() {
         </div>
 
         {/* ========================================== */}
-        {/* MODAL FORM TAMBAH / EDIT KLINIK           */}
+        {/* MODAL FORM TAMBAH / EDIT KLINIK            */}
         {/* ========================================== */}
         {isClinicModalOpen && (
           <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
@@ -2068,7 +2119,7 @@ export default function AdminDashboard() {
                 />
                 <div>
                   <label className="font-semibold block mb-1">
-                    Latitude (Koordinat)
+                    Latitude
                   </label>
                   <input
                     type="number"
@@ -2083,7 +2134,7 @@ export default function AdminDashboard() {
                 </div>
                 <div>
                   <label className="font-semibold block mb-1">
-                    Longitude (Koordinat)
+                    Longitude
                   </label>
                   <input
                     type="number"
@@ -2229,6 +2280,91 @@ export default function AdminDashboard() {
                       </div>
                     );
                   })}
+                </div>
+              </div>
+
+              {/* Input Bagian: Sebelum Datang */}
+              <div className="pt-3 border-t border-[#E5DEC9] space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <p className="text-xs font-semibold">
+                    Panduan Sebelum Datang
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setClinicForm({
+                        ...clinicForm,
+                        before_visit_notes: [
+                          ...clinicForm.before_visit_notes,
+                          { title: '', description: '' },
+                        ],
+                      })
+                    }
+                    className="inline-flex items-center gap-1 text-[11px] font-medium text-[#B64918] hover:underline cursor-pointer"
+                  >
+                    <Plus className="w-3 h-3" />
+                    Tambah Poin
+                  </button>
+                </div>
+
+                <div className="space-y-2">
+                  {clinicForm.before_visit_notes.map((note, idx) => (
+                    <div
+                      key={idx}
+                      className="p-3 rounded-xl bg-white border border-[#DED5C3] space-y-2 text-xs"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <input
+                          placeholder={`Judul kartu ${idx + 1} (contoh: Siapkan Identitas)`}
+                          value={note.title}
+                          onChange={(e) => {
+                            const next = [...clinicForm.before_visit_notes];
+                            next[idx] = { ...next[idx], title: e.target.value };
+                            setClinicForm({
+                              ...clinicForm,
+                              before_visit_notes: next,
+                            });
+                          }}
+                          className="w-full p-2 rounded-lg border border-[#DED5C3] font-medium"
+                        />
+                        {clinicForm.before_visit_notes.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const next = clinicForm.before_visit_notes.filter(
+                                (_, i) => i !== idx
+                              );
+                              setClinicForm({
+                                ...clinicForm,
+                                before_visit_notes: next,
+                              });
+                            }}
+                            className="p-1.5 rounded-lg text-rose-700 hover:bg-rose-50 cursor-pointer"
+                            title="Hapus poin"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                      <textarea
+                        rows={2}
+                        placeholder="Deskripsi singkat..."
+                        value={note.description}
+                        onChange={(e) => {
+                          const next = [...clinicForm.before_visit_notes];
+                          next[idx] = {
+                            ...next[idx],
+                            description: e.target.value,
+                          };
+                          setClinicForm({
+                            ...clinicForm,
+                            before_visit_notes: next,
+                          });
+                        }}
+                        className="w-full p-2 rounded-lg border border-[#DED5C3]"
+                      />
+                    </div>
+                  ))}
                 </div>
               </div>
 
@@ -2444,7 +2580,23 @@ export default function AdminDashboard() {
                 </div>
                 <div className="md:col-span-2">
                   <label className="font-semibold block mb-1">
-                    Tag Suasana (pisahkan dengan koma)
+                    Label Tiket Masuk
+                  </label>
+                  <input
+                    placeholder="Contoh: Gratis / Tiket Masuk Terjangkau / Rp 5.000 (Parkir)"
+                    value={quietForm.entry_fee_label}
+                    onChange={(e) =>
+                      setQuietForm({
+                        ...quietForm,
+                        entry_fee_label: e.target.value,
+                      })
+                    }
+                    className="w-full p-2.5 rounded-xl bg-white border border-[#DED5C3]"
+                  />
+                </div>
+                <div className="md:col-span-2">
+                  <label className="font-semibold block mb-1">
+                    Tag Suasana
                   </label>
                   <input
                     placeholder="Rindang, Banyak Bangku, Cocok Membaca"
@@ -2453,6 +2605,25 @@ export default function AdminDashboard() {
                       setQuietForm({
                         ...quietForm,
                         ambiance_tags: e.target.value,
+                      })
+                    }
+                    className="w-full p-2.5 rounded-xl bg-white border border-[#DED5C3]"
+                  />
+                </div>
+                <div className="md:col-span-2">
+                  <label className="font-semibold block mb-1">
+                    Tips Berkunjung
+                  </label>
+                  <textarea
+                    rows={4}
+                    placeholder={
+                      'Datang pada pagi hari atau sore menjelang senja...\nSiapkan earphone, jurnal catatan, atau minuman hangat...'
+                    }
+                    value={quietForm.visit_tips}
+                    onChange={(e) =>
+                      setQuietForm({
+                        ...quietForm,
+                        visit_tips: e.target.value,
                       })
                     }
                     className="w-full p-2.5 rounded-xl bg-white border border-[#DED5C3]"
