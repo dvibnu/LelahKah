@@ -5,7 +5,6 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import {
   Search,
   PhoneCall,
-  Filter,
   X,
   MapPin,
   Heart,
@@ -15,13 +14,16 @@ import { getActiveClinics } from '@/lib/queries/klinik';
 import { ClinicCard, ClinicItem } from '@/components/klinikcard';
 import CrisisResourcesModal from '@/components/crisis-resources';
 import Navbar from '@/components/navbar';
+import { ChecklistFilterPopup } from '@/components/checklist-filter-popup';
 
 const FAVORITE_CLINICS_KEY = 'lelahkah_favorite_clinics';
 const SESSION_LOCATION_KEY = 'lelahkah_clinic_session_location';
+const GPS_LOCATION_FILTER = '__gps_current__';
 const MAX_NEARBY_KM = 25;
 
 interface SavedSessionLocation {
-  selectedCity: string;
+  selectedLocations: string[];
+  showAllLocations: boolean;
   userCoords: { lat: number; lng: number } | null;
   detectedRegionLabel: string | null;
 }
@@ -77,7 +79,13 @@ export default function KlinikPageContent() {
   const searchParams = useSearchParams();
   const initialSearchParam = searchParams.get('search')?.trim() || '';
   const [clinics, setClinics] = useState<ClinicItem[]>([]);
-  const [selectedCity, setSelectedCity] = useState<string>('');
+  const [selectedLocations, setSelectedLocations] = useState<string[]>([]);
+  const [showAllLocations, setShowAllLocations] = useState<boolean>(false);
+  const [selectedServices, setSelectedServices] = useState<string[]>([]);
+  const [selectedFacilityTypes, setSelectedFacilityTypes] = useState<string[]>(
+    []
+  );
+  const [selectedAttributes, setSelectedAttributes] = useState<string[]>([]);
   const [userCoords, setUserCoords] = useState<{
     lat: number;
     lng: number;
@@ -107,8 +115,6 @@ export default function KlinikPageContent() {
     }
   }
 
-  const [onlyBpjs, setOnlyBpjs] = useState<boolean>(false);
-  const [onlyEmergency, setOnlyEmergency] = useState<boolean>(false);
   const [showEmergencyModal, setShowEmergencyModal] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(true);
 
@@ -116,7 +122,11 @@ export default function KlinikPageContent() {
 
   const saveSessionLocation = (payload: SavedSessionLocation) => {
     try {
-      if (!payload.selectedCity) {
+      const hasPersistedLocation =
+        payload.selectedLocations.length > 0 ||
+        payload.showAllLocations ||
+        Boolean(payload.userCoords);
+      if (!hasPersistedLocation) {
         sessionStorage.removeItem(SESSION_LOCATION_KEY);
       } else {
         sessionStorage.setItem(SESSION_LOCATION_KEY, JSON.stringify(payload));
@@ -143,11 +153,38 @@ export default function KlinikPageContent() {
       try {
         const raw = sessionStorage.getItem(SESSION_LOCATION_KEY);
         if (!raw) return;
-        const parsed = JSON.parse(raw) as SavedSessionLocation;
-        if (parsed.selectedCity) {
-          setSelectedCity(parsed.selectedCity);
-          setUserCoords(parsed.userCoords ?? null);
-          setDetectedRegionLabel(parsed.detectedRegionLabel ?? null);
+        const parsed = JSON.parse(raw) as Partial<SavedSessionLocation> & {
+          selectedCity?: string;
+        };
+
+        let restoredLocations: string[] = [];
+        if (Array.isArray(parsed.selectedLocations)) {
+          restoredLocations = parsed.selectedLocations.filter(
+            (value): value is string => typeof value === 'string'
+          );
+        } else if (
+          typeof parsed.selectedCity === 'string' &&
+          parsed.selectedCity &&
+          parsed.selectedCity !== 'all' &&
+          parsed.selectedCity !== 'gps_current'
+        ) {
+          restoredLocations = [parsed.selectedCity];
+        } else if (
+          parsed.selectedCity === 'gps_current' &&
+          parsed.userCoords
+        ) {
+          restoredLocations = [GPS_LOCATION_FILTER];
+        }
+
+        setSelectedLocations(restoredLocations);
+        setShowAllLocations(
+          Boolean(parsed.showAllLocations) || parsed.selectedCity === 'all'
+        );
+        if (parsed.userCoords) {
+          setUserCoords(parsed.userCoords);
+        }
+        if (parsed.detectedRegionLabel) {
+          setDetectedRegionLabel(parsed.detectedRegionLabel);
         }
       } catch {
         // Abaikan jika JSON rusak
@@ -199,9 +236,53 @@ export default function KlinikPageContent() {
     return Array.from(unique).sort();
   }, [clinics]);
 
+  const serviceOptions = useMemo(() => {
+    const map = new Map<string, string>();
+    clinics.forEach((clinic) => {
+      (clinic.clinics?.clinic_service_offerings || []).forEach((offering) => {
+        if (offering.is_active && offering.service_catalog?.id) {
+          map.set(offering.service_catalog.id, offering.service_catalog.name);
+        }
+      });
+    });
+    return Array.from(map.entries())
+      .map(([value, label]) => ({ value, label }))
+      .sort((a, b) => a.label.localeCompare(b.label));
+  }, [clinics]);
+
+  const facilityTypeOptions = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          clinics
+            .map((c) => c.clinics?.facility_type)
+            .filter((type): type is string => Boolean(type))
+        )
+      )
+        .sort()
+        .map((type) => ({ value: type, label: type })),
+    [clinics]
+  );
+
+  const locationOptions = useMemo(
+    () => [
+      {
+        value: GPS_LOCATION_FILTER,
+        label: detectedRegionLabel
+          ? `Lokasi Saya (${detectedRegionLabel})`
+          : 'Lokasi Saya (GPS)',
+      },
+      ...cities.map((city) => ({ value: city, label: city })),
+    ],
+    [cities, detectedRegionLabel]
+  );
+
   const handleDetectLocation = () => {
     if (!navigator.geolocation) {
       setLocationError('Browser kamu tidak mendukung deteksi lokasi GPS.');
+      setSelectedLocations((prev) =>
+        prev.filter((value) => value !== GPS_LOCATION_FILTER)
+      );
       return;
     }
 
@@ -238,10 +319,12 @@ export default function KlinikPageContent() {
         }
 
         setShowFavoritesOnly(false);
+        setShowAllLocations(false);
         setDetectedRegionLabel(label);
-        setSelectedCity('gps_current');
+        setSelectedLocations([GPS_LOCATION_FILTER]);
         saveSessionLocation({
-          selectedCity: 'gps_current',
+          selectedLocations: [GPS_LOCATION_FILTER],
+          showAllLocations: false,
           userCoords: coords,
           detectedRegionLabel: label,
         });
@@ -251,55 +334,151 @@ export default function KlinikPageContent() {
         setLocationError(
           'Izin akses lokasi ditolak oleh browser. Silakan pilih Kota/Kabupaten secara manual pada menu pilihan.'
         );
+        setSelectedLocations((prev) =>
+          prev.filter((value) => value !== GPS_LOCATION_FILTER)
+        );
         setLocating(false);
       },
       { enableHighAccuracy: true, timeout: 10000 }
     );
   };
 
+  const handleLocationFilterChange = (values: string[]) => {
+    const hadGps = selectedLocations.includes(GPS_LOCATION_FILTER);
+    const wantsGps = values.includes(GPS_LOCATION_FILTER);
+
+    let nextLocations = values;
+    if (wantsGps && !hadGps) {
+      nextLocations = [GPS_LOCATION_FILTER];
+    } else if (wantsGps && hadGps && values.length > 1) {
+      nextLocations = values.filter((value) => value !== GPS_LOCATION_FILTER);
+    }
+
+    setShowFavoritesOnly(false);
+    setShowAllLocations(false);
+
+    if (nextLocations.includes(GPS_LOCATION_FILTER)) {
+      setSelectedLocations(nextLocations);
+      if (!hadGps) {
+        handleDetectLocation();
+      }
+      return;
+    }
+
+    setSelectedLocations(nextLocations);
+    setUserCoords(null);
+    setDetectedRegionLabel(null);
+    saveSessionLocation({
+      selectedLocations: nextLocations,
+      showAllLocations: false,
+      userCoords: null,
+      detectedRegionLabel: null,
+    });
+  };
+
+  const resetClinicFilters = () => {
+    setSelectedLocations([]);
+    setSelectedServices([]);
+    setSelectedFacilityTypes([]);
+    setSelectedAttributes([]);
+    setShowAllLocations(true);
+    setUserCoords(null);
+    setDetectedRegionLabel(null);
+    saveSessionLocation({
+      selectedLocations: [],
+      showAllLocations: true,
+      userCoords: null,
+      detectedRegionLabel: null,
+    });
+  };
+
   const trimmedQuery = searchQuery.trim().toLowerCase();
   const hasActiveSearch = trimmedQuery.length > 0;
+
+  const manualSelectedCities = selectedLocations.filter(
+    (value) => value !== GPS_LOCATION_FILTER
+  );
+  const isGpsLocationActive = selectedLocations.includes(GPS_LOCATION_FILTER);
+  const hasNonLocationFilters =
+    selectedServices.length > 0 ||
+    selectedFacilityTypes.length > 0 ||
+    selectedAttributes.length > 0;
   const hasActiveView =
-    showFavoritesOnly || selectedCity !== '' || hasActiveSearch;
-
-  const matchesSearchQuery = (c: ClinicItem) => {
-    if (!trimmedQuery) return true;
-
-    const servicesText = (c.clinics?.clinic_service_offerings || [])
-      .map((o) => o.service_catalog?.name || '')
-      .join(' ');
-
-    const searchableText = [
-      c.name,
-      c.address,
-      c.district,
-      extractCityOrRegency(c),
-      c.clinics?.facility_type,
-      servicesText,
-    ]
-      .filter(Boolean)
-      .join(' ')
-      .toLowerCase();
-
-    return searchableText.includes(trimmedQuery);
-  };
+    showFavoritesOnly ||
+    selectedLocations.length > 0 ||
+    showAllLocations ||
+    hasActiveSearch ||
+    hasNonLocationFilters;
 
   const filteredClinics = useMemo(() => {
     if (!hasActiveView) return [];
 
+    const matchesSearchQuery = (c: ClinicItem) => {
+      if (!trimmedQuery) return true;
+
+      const servicesText = (c.clinics?.clinic_service_offerings || [])
+        .map((o) => o.service_catalog?.name || '')
+        .join(' ');
+
+      const searchableText = [
+        c.name,
+        c.address,
+        c.district,
+        extractCityOrRegency(c),
+        c.clinics?.facility_type,
+        servicesText,
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+
+      return searchableText.includes(trimmedQuery);
+    };
+
+    const matchesClinicFilters = (c: ClinicItem) => {
+      if (!matchesSearchQuery(c)) return false;
+
+      if (selectedServices.length > 0) {
+        const offeredServiceIds = (c.clinics?.clinic_service_offerings || [])
+          .filter((offering) => offering.is_active)
+          .map((offering) => offering.service_catalog?.id)
+          .filter((id): id is string => Boolean(id));
+
+        if (!offeredServiceIds.some((id) => selectedServices.includes(id))) {
+          return false;
+        }
+      }
+
+      if (
+        selectedFacilityTypes.length > 0 &&
+        !selectedFacilityTypes.includes(c.clinics?.facility_type || '')
+      ) {
+        return false;
+      }
+
+      if (selectedAttributes.length > 0) {
+        const matchesAttribute = selectedAttributes.some((attribute) => {
+          if (attribute === 'bpjs') return Boolean(c.clinics?.bpjs_accepted);
+          if (attribute === 'emergency')
+            return Boolean(c.clinics?.emergency_available);
+          return false;
+        });
+        if (!matchesAttribute) return false;
+      }
+
+      return true;
+    };
+
     // Mode Favorit
     if (showFavoritesOnly) {
-      return clinics.filter((c) => {
-        if (!favoriteIds.includes(c.id)) return false;
-        if (!matchesSearchQuery(c)) return false;
-        if (onlyBpjs && !c.clinics.bpjs_accepted) return false;
-        if (onlyEmergency && !c.clinics.emergency_available) return false;
-        return true;
-      });
+      return clinics.filter(
+        (c) => favoriteIds.includes(c.id) && matchesClinicFilters(c)
+      );
     }
 
     // Mode GPS: hanya tampilkan klinik dalam radius 25 km dari titik user
-    if (selectedCity === 'gps_current' && userCoords) {
+    if (isGpsLocationActive) {
+      if (!userCoords) return [];
       return clinics
         .filter((c) => {
           if (!c.lat || !c.lng) return false;
@@ -310,10 +489,7 @@ export default function KlinikPageContent() {
             c.lng
           );
           if (dist > MAX_NEARBY_KM) return false;
-          if (!matchesSearchQuery(c)) return false;
-          if (onlyBpjs && !c.clinics.bpjs_accepted) return false;
-          if (onlyEmergency && !c.clinics.emergency_available) return false;
-          return true;
+          return matchesClinicFilters(c);
         })
         .sort(
           (a, b) =>
@@ -325,28 +501,32 @@ export default function KlinikPageContent() {
     // Mode Pilihan Manual per Kota / Kabupaten atau Pencarian Langsung
     return clinics.filter((c) => {
       if (
-        selectedCity &&
-        selectedCity !== 'all' &&
-        extractCityOrRegency(c) !== selectedCity
+        manualSelectedCities.length > 0 &&
+        !manualSelectedCities.includes(extractCityOrRegency(c))
       ) {
         return false;
       }
-      if (!matchesSearchQuery(c)) return false;
-      if (onlyBpjs && !c.clinics.bpjs_accepted) return false;
-      if (onlyEmergency && !c.clinics.emergency_available) return false;
-      return true;
+      return matchesClinicFilters(c);
     });
   }, [
     clinics,
     hasActiveView,
     showFavoritesOnly,
     favoriteIds,
-    selectedCity,
+    isGpsLocationActive,
+    manualSelectedCities,
     userCoords,
     trimmedQuery,
-    onlyBpjs,
-    onlyEmergency,
+    selectedServices,
+    selectedFacilityTypes,
+    selectedAttributes,
   ]);
+
+  const clinicFilterCount =
+    selectedLocations.length +
+    selectedServices.length +
+    selectedFacilityTypes.length +
+    selectedAttributes.length;
 
   const scrollToClinics = () => {
     listSectionRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -478,13 +658,19 @@ export default function KlinikPageContent() {
                 ? `Menampilkan ${filteredClinics.length} klinik yang kamu simpan ke favorit.`
                 : hasActiveSearch
                 ? `Menampilkan ${filteredClinics.length} hasil pencarian untuk "${searchQuery.trim()}"`
-                : selectedCity === 'gps_current' && detectedRegionLabel
-                ? `Menampilkan layanan klinik di sekitar ${detectedRegionLabel}`
-                : selectedCity && selectedCity !== 'all'
-                ? `Menampilkan layanan klinik di sekitar ${selectedCity}`
-                : selectedCity === 'all'
+                : isGpsLocationActive
+                ? detectedRegionLabel
+                  ? `Menampilkan layanan klinik di sekitar ${detectedRegionLabel}`
+                  : 'Menampilkan layanan klinik di sekitar lokasimu.'
+                : manualSelectedCities.length === 1
+                ? `Menampilkan layanan klinik di ${manualSelectedCities[0]}`
+                : manualSelectedCities.length > 1
+                ? `Menampilkan layanan klinik di ${manualSelectedCities.length} lokasi pilihan`
+                : showAllLocations
                 ? 'Menampilkan semua layanan klinik yang tersedia.'
-                : 'Pilih Kota/Kabupaten atau deteksi lokasimu saat ini untuk mencari layanan di sekitarmu.'}
+                : hasNonLocationFilters
+                ? `Menampilkan ${filteredClinics.length} klinik sesuai filter yang dipilih.`
+                : 'Pilih lokasi melalui tombol Filter atau deteksi lokasimu saat ini untuk mencari layanan di sekitarmu.'}
             </p>
           </div>
 
@@ -513,70 +699,45 @@ export default function KlinikPageContent() {
               </span>
             </button>
 
-            {/* Dropdown Pilih Kota / Kabupaten */}
-            <div className="relative inline-flex items-center">
-              <Filter className="w-3.5 h-3.5 text-[#5C534A] absolute left-3.5 pointer-events-none" />
-              <select
-                value={showFavoritesOnly ? '' : selectedCity}
-                onChange={(e) => {
-                  const nextCity = e.target.value;
-                  setShowFavoritesOnly(false);
-                  setSelectedCity(nextCity);
-                  if (nextCity !== 'gps_current') {
-                    setUserCoords(null);
-                    setDetectedRegionLabel(null);
-                    saveSessionLocation({
-                      selectedCity: nextCity,
-                      userCoords: null,
-                      detectedRegionLabel: null,
-                    });
-                  }
-                }}
-                aria-label="Pilih Kota atau Kabupaten"
-                className="pl-9 pr-8 py-2 rounded-xl text-xs font-medium bg-[#FAF7F2] text-[#2C241E] border border-[#DED5C3] focus:outline-none focus:border-[#B64918] cursor-pointer"
-              >
-                <option value="">-- Pilih Kota / Kabupaten --</option>
-                {selectedCity === 'gps_current' && detectedRegionLabel && (
-                  <option value="gps_current">
-                    Lokasi Saya ({detectedRegionLabel})
-                  </option>
-                )}
-                {cities.map((city) => (
-                  <option key={city} value={city}>
-                    {city}
-                  </option>
-                ))}
-                <option value="all">Semua Kota / Kabupaten</option>
-              </select>
-            </div>
-
-            {hasActiveView && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => setOnlyBpjs(!onlyBpjs)}
-                  className={`px-3.5 py-2 rounded-xl text-xs font-medium border transition-colors cursor-pointer ${
-                    onlyBpjs
-                      ? 'bg-[#B64918] text-white border-[#B64918]'
-                      : 'bg-[#FAF7F2] text-[#4A4138] border-[#DED5C3] hover:border-[#B64918]'
-                  }`}
-                >
-                  Menerima BPJS
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setOnlyEmergency(!onlyEmergency)}
-                  className={`px-3.5 py-2 rounded-xl text-xs font-medium border transition-colors cursor-pointer ${
-                    onlyEmergency
-                      ? 'bg-[#DC2626] text-white border-[#DC2626]'
-                      : 'bg-[#FAF7F2] text-[#4A4138] border-[#DED5C3] hover:border-[#DC2626]'
-                  }`}
-                >
-                  Layanan Darurat
-                </button>
-              </>
-            )}
+            <ChecklistFilterPopup
+              label="Filter Klinik"
+              activeCount={clinicFilterCount}
+              onReset={resetClinicFilters}
+              groups={[
+                {
+                  key: 'location',
+                  label: 'Lokasi',
+                  options: locationOptions,
+                  selected: selectedLocations,
+                  onChange: handleLocationFilterChange,
+                },
+                {
+                  key: 'service',
+                  label: 'Jenis Layanan',
+                  options: serviceOptions,
+                  selected: selectedServices,
+                  onChange: setSelectedServices,
+                  emptyLabel: 'Belum ada data layanan',
+                },
+                {
+                  key: 'facility',
+                  label: 'Jenis Fasilitas',
+                  options: facilityTypeOptions,
+                  selected: selectedFacilityTypes,
+                  onChange: setSelectedFacilityTypes,
+                },
+                {
+                  key: 'attribute',
+                  label: 'Atribut Layanan',
+                  options: [
+                    { value: 'bpjs', label: 'Menerima BPJS' },
+                    { value: 'emergency', label: 'Layanan Darurat / IGD' },
+                  ],
+                  selected: selectedAttributes,
+                  onChange: setSelectedAttributes,
+                },
+              ]}
+            />
           </div>
         </div>
 
@@ -612,7 +773,7 @@ export default function KlinikPageContent() {
               </button>
             </div>
           </div>
-        ) : loading ? (
+        ) : loading || locating ? (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             {[1, 2, 3, 4].map((n) => (
               <div
@@ -628,8 +789,10 @@ export default function KlinikPageContent() {
                 ? 'Belum ada klinik yang disimpan ke favorit'
                 : hasActiveSearch
                 ? `Klinik dengan kata kunci "${searchQuery.trim()}" tidak ditemukan`
-                : selectedCity === 'gps_current' && detectedRegionLabel
+                : isGpsLocationActive && detectedRegionLabel
                 ? `Belum ada data klinik untuk wilayah ${detectedRegionLabel}`
+                : hasNonLocationFilters
+                ? 'Belum ada klinik yang sesuai dengan filter yang dipilih'
                 : 'Belum ada data klinik di wilayah yang dipilih'}
             </p>
             <p className="text-sm text-[#5C534A] mt-2 max-w-md mx-auto">
@@ -637,6 +800,8 @@ export default function KlinikPageContent() {
                 ? 'Klik ikon hati pada kartu klinik atau tombol "Simpan ke favorit" di halaman detail klinik untuk menyimpannya di sini.'
                 : hasActiveSearch
                 ? 'Coba periksa ejaan kata kunci atau tampilkan semua klinik yang tersedia.'
+                : hasNonLocationFilters
+                ? 'Coba ubah atau reset pilihan filter untuk melihat klinik lainnya.'
                 : 'Saat ini layanan klinik pada database kami belum mencakup area tersebut. Kamu bisa memilih Kota/Kabupaten lain yang tersedia di daftar pilihan.'}
             </p>
             <button
@@ -645,16 +810,19 @@ export default function KlinikPageContent() {
                 setShowFavoritesOnly(false);
                 setSearchQuery('');
                 setIsSearchOpen(false);
-                setSelectedCity('all');
+                setSelectedLocations([]);
+                setShowAllLocations(true);
+                setSelectedServices([]);
+                setSelectedFacilityTypes([]);
+                setSelectedAttributes([]);
                 setUserCoords(null);
                 setDetectedRegionLabel(null);
                 saveSessionLocation({
-                  selectedCity: 'all',
+                  selectedLocations: [],
+                  showAllLocations: true,
                   userCoords: null,
                   detectedRegionLabel: null,
                 });
-                setOnlyBpjs(false);
-                setOnlyEmergency(false);
               }}
               className="mt-4 inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#2C241E] text-white text-xs font-medium hover:bg-[#49372C] cursor-pointer"
             >
