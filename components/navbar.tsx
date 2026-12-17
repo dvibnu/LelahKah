@@ -28,6 +28,7 @@ export default function Navbar() {
   // pengguna pindah halaman tanpa perlu setState di dalam useEffect.
   const [openMenuPath, setOpenMenuPath] = useState<string | null>(null);
   const [openDropdownPath, setOpenDropdownPath] = useState<string | null>(null);
+  const [isScrolled, setIsScrolled] = useState(false);
 
   const isMenuOpen = openMenuPath === pathname;
   const isDropdownOpen = openDropdownPath === pathname;
@@ -104,6 +105,21 @@ export default function Navbar() {
     };
   }, []);
 
+  useEffect(() => {
+    const handleScroll = () => {
+      const y = window.scrollY;
+      setIsScrolled((prev) => {
+        if (!prev && y > 24) return true;
+        if (prev && y < 8) return false;
+        return prev;
+      });
+    };
+
+    handleScroll();
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    return () => window.removeEventListener('scroll', handleScroll);
+  }, []);
+
   const handleAuthClick = () => {
     closeAll();
     if (pathname !== '/login' && pathname !== '/register') {
@@ -125,9 +141,19 @@ export default function Navbar() {
   return (
     <header
       ref={headerRef}
-      className="sticky top-0 z-50 w-full border-b border-[#F7F2EA]/90 bg-[#F7F2EA]/90 shadow-[0_4px_12px_rgba(42,29,24,0.10)] backdrop-blur-md"
+      className={`sticky top-0 z-50 w-full transition-[background-color,box-shadow,padding] duration-300 ease-out ${
+        isScrolled
+          ? 'bg-transparent px-4 sm:px-6 md:px-10 shadow-none'
+          : 'bg-[#F7F2EA]/90 px-0 shadow-[0_4px_12px_rgba(42,29,24,0.10)] backdrop-blur-md'
+      }`}
     >
-      <div className="mx-auto flex w-full max-w-[1440px] items-center justify-between gap-3 px-4 py-3 md:px-12 md:py-4 lg:px-16">
+      <div
+        className={`mx-auto flex w-full max-w-[1440px] items-center justify-between gap-3 border transition-[transform,background-color,border-color,box-shadow,border-radius,padding] duration-300 ease-out ${
+          isScrolled
+            ? 'translate-y-3 rounded-full border-[#E5DEC9]/90 bg-[#F7F2EA]/95 px-5 py-3 shadow-[0_10px_30px_rgba(42,29,24,0.12)] backdrop-blur-md md:px-10 md:py-3.5'
+            : 'translate-y-0 rounded-none border-[#F7F2EA]/0 bg-transparent px-4 py-3 md:px-12 md:py-4 lg:px-16'
+        }`}
+      >
         {/* Logo */}
         <Link
           href="/"
@@ -153,7 +179,7 @@ export default function Navbar() {
                 key={link.href}
                 href={link.href}
                 aria-current={isActive ? 'page' : undefined}
-                className={`whitespace-nowrap rounded-sm transition-colors ${focusRing} ${
+                className={`whitespace-nowrap rounded-none transition-colors ${focusRing} ${
                   isActive
                     ? 'text-[#2A1D18] font-semibold border-b-2 border-[#B65E2B] pb-1'
                     : 'hover:text-[#2A1D18]'
@@ -246,7 +272,11 @@ export default function Navbar() {
         <nav
           id="mobile-nav"
           aria-label="Navigasi utama (mobile)"
-          className="min-[540px]:hidden absolute inset-x-0 top-full border-b border-[#E5DEC9] bg-[#F7F2EA] px-4 pb-4 pt-2 shadow-lg"
+          className={`min-[540px]:hidden absolute top-full bg-[#F7F2EA] px-4 pb-4 pt-2 shadow-lg ${
+            isScrolled
+              ? 'inset-x-4 mt-4 rounded-2xl border border-[#E5DEC9]'
+              : 'inset-x-0 border-b border-[#E5DEC9]'
+          }`}
         >
           <ul className="flex flex-col">
             {NAV_LINKS.map((link) => {

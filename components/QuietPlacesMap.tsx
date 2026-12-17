@@ -16,11 +16,10 @@ interface QuietPlacesMapProps {
   onRequestLocate?: () => void;
 }
 
-// Layar kecil atau perangkat sentuh memakai interaksi ketuk-sekali untuk
-// membuka popup, lalu ketuk-dua-kali untuk membuka detail tempat.
+// Layar kecil atau perangkat sentuh memakai interaksi ketuk-sekali pada titik
+// untuk membuka popup, lalu ketuk popup untuk membuka detail tempat.
 const COMPACT_MAP_MEDIA_QUERY =
   '(max-width: 767px), (hover: none) and (pointer: coarse)';
-const SINGLE_TAP_POPUP_DELAY_MS = 250;
 
 function getDistanceKm(
   lat1: number,
@@ -120,14 +119,6 @@ export default function QuietPlacesMap({
     const layerGroup = markersLayerRef.current;
     if (!map || !layerGroup) return;
 
-    let pendingSingleTapPopup: ReturnType<typeof setTimeout> | null = null;
-    const clearPendingSingleTapPopup = () => {
-      if (pendingSingleTapPopup) {
-        clearTimeout(pendingSingleTapPopup);
-        pendingSingleTapPopup = null;
-      }
-    };
-
     layerGroup.clearLayers();
     userMarkerRef.current = null;
     const boundsPoints: L.LatLngExpression[] = [];
@@ -218,11 +209,11 @@ export default function QuietPlacesMap({
           ).toFixed(1)} km darimu`
         : escapeHtml(place.city);
       const detailHint = isCompactViewport
-        ? 'Ketuk dua kali untuk detail'
+        ? 'Ketuk popup untuk detail'
         : 'Klik untuk detail';
 
       const popupHtml = `
-        <div style="width:${isCompactViewport ? 280 : 230}px;max-width:calc(100vw - 50px);font-family:system-ui,-apple-system,sans-serif;overflow:hidden;border-radius:12px;background:#FAF7F2;color:#2C241E;">
+        <div style="width:${isCompactViewport ? 280 : 230}px;max-width:calc(100vw - 50px);font-family:system-ui,-apple-system,sans-serif;overflow:hidden;border-radius:12px;background:#FAF7F2;color:#2C241E;${isCompactViewport ? 'cursor:pointer;' : ''}">
           <div style="position:relative;height:96px;width:100%;background:#E5DEC9;">
             <img src="${escapeHtml(coverImage)}" alt="${escapeHtml(
         place.name
@@ -264,19 +255,19 @@ export default function QuietPlacesMap({
           return;
         }
 
-        // Tunda popup agar ketukan kedua tetap mengenai marker yang sama.
-        clearPendingSingleTapPopup();
-        pendingSingleTapPopup = setTimeout(() => {
-          pendingSingleTapPopup = null;
-          marker.openPopup();
-        }, SINGLE_TAP_POPUP_DELAY_MS);
+        marker.openPopup();
       });
-      marker.on('dblclick', (event) => {
+
+      marker.on('popupopen', (event) => {
         if (!isCompactViewport) return;
 
-        clearPendingSingleTapPopup();
-        L.DomEvent.stop(event.originalEvent);
-        onSelectRef.current(place);
+        const popupEl = event.popup.getElement();
+        if (!popupEl) return;
+
+        popupEl.onclick = (clickEvent) => {
+          L.DomEvent.stop(clickEvent);
+          onSelectRef.current(place);
+        };
       });
 
       marker.addTo(layerGroup);
@@ -294,8 +285,6 @@ export default function QuietPlacesMap({
     } else if (!hasFittedInitialBoundsRef.current) {
       map.setView([-6.9933, 110.4203], 12);
     }
-
-    return clearPendingSingleTapPopup;
   }, [places, userCoords, isCompactViewport]);
 
   const handleFocusUserLocation = () => {

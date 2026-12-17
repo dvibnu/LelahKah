@@ -57,3 +57,22 @@ export async function getClinicById(id: string) {
   if (error) throw error;
   return data;
 }
+
+export interface ServiceCatalogItem {
+  id: string;
+  code: string;
+  name: string;
+  description: string | null;
+}
+
+export async function getServiceCatalog(): Promise<ServiceCatalogItem[]> {
+  const supabase = createClient();
+
+  const { data, error } = await supabase
+    .from('service_catalog')
+    .select('id, code, name, description')
+    .order('name', { ascending: true });
+
+  if (error) throw error;
+  return (data ?? []) as ServiceCatalogItem[];
+}

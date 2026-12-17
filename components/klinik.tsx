@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import {
   Search,
   PhoneCall,
@@ -74,6 +74,8 @@ function extractCityOrRegency(clinic: ClinicItem): string {
 
 export default function KlinikPageContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const initialSearchParam = searchParams.get('search')?.trim() || '';
   const [clinics, setClinics] = useState<ClinicItem[]>([]);
   const [selectedCity, setSelectedCity] = useState<string>('');
   const [userCoords, setUserCoords] = useState<{
@@ -89,9 +91,21 @@ export default function KlinikPageContent() {
   const [favoriteIds, setFavoriteIds] = useState<string[]>([]);
   const [showFavoritesOnly, setShowFavoritesOnly] = useState<boolean>(false);
 
-  const [isSearchOpen, setIsSearchOpen] = useState<boolean>(false);
-  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [prevSearchParam, setPrevSearchParam] =
+    useState<string>(initialSearchParam);
+  const [isSearchOpen, setIsSearchOpen] = useState<boolean>(
+    Boolean(initialSearchParam)
+  );
+  const [searchQuery, setSearchQuery] = useState<string>(initialSearchParam);
   const searchInputRef = useRef<HTMLInputElement>(null);
+
+  if (initialSearchParam !== prevSearchParam) {
+    setPrevSearchParam(initialSearchParam);
+    if (initialSearchParam) {
+      setSearchQuery(initialSearchParam);
+      setIsSearchOpen(true);
+    }
+  }
 
   const [onlyBpjs, setOnlyBpjs] = useState<boolean>(false);
   const [onlyEmergency, setOnlyEmergency] = useState<boolean>(false);
