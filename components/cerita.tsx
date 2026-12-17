@@ -2,7 +2,7 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Plus, Search, ShieldAlert, Trash2, X, Lock, Pin } from 'lucide-react';
+import { ArrowLeft, Plus, Search, ShieldAlert, Trash2, X, Lock, Pin } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import Navbar from './navbar';
@@ -43,6 +43,49 @@ interface Note {
   risk_checked_at?: string | null;
   risk_acknowledged_at?: string | null;
   pinned_at?: string | null;
+  last_ai_insight?: string | null;
+  last_ai_insight_at?: string | null;
+}
+
+interface CachedInsightEntry {
+  insight: string;
+  riskLevel: RiskLevel | null;
+  updatedAt: string;
+}
+
+function readInsightCache(
+  uid: string | null
+): Record<string, CachedInsightEntry> {
+  if (!uid || typeof window === 'undefined') return {};
+  try {
+    const raw = localStorage.getItem(`lelahkah_note_insights_${uid}`);
+    return raw ? (JSON.parse(raw) as Record<string, CachedInsightEntry>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeInsightCache(
+  uid: string | null,
+  noteId: string,
+  insight: string,
+  riskLevel: RiskLevel | null
+) {
+  if (!uid || typeof window === 'undefined') return;
+  try {
+    const current = readInsightCache(uid);
+    current[noteId] = {
+      insight,
+      riskLevel,
+      updatedAt: new Date().toISOString(),
+    };
+    localStorage.setItem(
+      `lelahkah_note_insights_${uid}`,
+      JSON.stringify(current)
+    );
+  } catch {
+    // Abaikan jika localStorage penuh/dibatasi
+  }
 }
 
 const NOTE_COLOR_STYLES: Record<CardColor, string> = {
@@ -302,6 +345,15 @@ export default function Cerita() {
     setDraftRisk(initialRisk);
     draftRiskRef.current = initialRisk;
     setRiskDismissed(Boolean(note.risk_acknowledged_at));
+
+    const cachedInsight = readInsightCache(userId)[note.id];
+    const savedInsight = note.last_ai_insight ?? cachedInsight?.insight ?? null;
+    if (savedInsight) {
+      setEditorInsight(savedInsight);
+      setInsightRisk(
+        note.risk_level ?? cachedInsight?.riskLevel ?? initialRisk.level
+      );
+    }
     // Catatan berisiko tinggi yang belum dilihat peringatannya: tampilkan popup.
     setRiskModalLevel(
       !note.risk_acknowledged_at &&
@@ -541,8 +593,23 @@ export default function Cerita() {
         throw new Error(result.error || 'Gagal menghasilkan insight.');
       }
 
+      const nextRiskLevel = (result.risk?.level as RiskLevel | undefined) ?? null;
+      const insightTimestamp = new Date().toISOString();
+
       setEditorInsight(result.insight);
-      setInsightRisk((result.risk?.level as RiskLevel | undefined) ?? null);
+      setInsightRisk(nextRiskLevel);
+      writeInsightCache(userId, noteId, result.insight, nextRiskLevel);
+      setNotes((prev) =>
+        prev.map((item) =>
+          item.id === noteId
+            ? {
+                ...item,
+                last_ai_insight: result.insight,
+                last_ai_insight_at: insightTimestamp,
+              }
+            : item
+        )
+      );
     } catch (error) {
       setEditorInsightError(
         error instanceof Error
@@ -701,9 +768,11 @@ export default function Cerita() {
               type="button"
               onClick={handleBackToNotes}
               disabled={isSaving || isGeneratingInsight}
-              className="text-sm text-[#5C4D46] hover:text-[#B65E2B] transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-60"
+              aria-label="Kembali ke Catatan"
+              title="Kembali"
+              className="w-11 h-11 rounded-full inline-flex items-center justify-center text-[#2C241E] hover:bg-[#E7DEC8]/80 hover:text-[#B64918] active:bg-[#DED1B6] active:scale-95 transition-all duration-200 cursor-pointer disabled:cursor-not-allowed disabled:opacity-60"
             >
-              {isSaving ? 'Menyimpan...' : '← Kembali ke Catatan'}
+              <ArrowLeft className="w-5 h-5" />
             </button>
           </div>
 
