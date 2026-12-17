@@ -8,9 +8,9 @@ LelahKah adalah aplikasi web kesehatan mental untuk membantu pengguna menuliskan
 
 - **Beranda Dinamis (Tamu & Login):**
   - **Mode Tamu:** Sapaan berbasis waktu WIB, ringkasan fitur, carousel klinik terdekat, dan pratinjau peta tempat tenang.
-  - **Mode Login:** Menampilkan bagian *Lanjutkan Ceritamu* (catatan terakhir pengguna), *Tempat Tenang Untukmu* (rekomendasi berbasis lokasi GPS pengguna), dan *Temukan Bantuan* (rekomendasi layanan dari `service_catalog` berdasarkan isi catatan atau acak jika belum memiliki catatan, dengan tautan pencarian langsung ke halaman klinik).
+  - **Mode Login:** Menampilkan bagian _Lanjutkan Ceritamu_ (catatan terakhir pengguna), _Tempat Tenang Untukmu_ (rekomendasi berbasis lokasi GPS pengguna), dan _Temukan Bantuan_ (rekomendasi layanan dari `service_catalog` berdasarkan isi catatan atau acak jika belum memiliki catatan, dengan tautan pencarian langsung ke halaman klinik).
 - **Catatan Pribadi (`/cerita`):**
-  - Rich-text editor berbasis Tiptap dengan format **Bold**, *Italic*, <u>Underline</u>, dan **Highlight** multi-warna pastel (`#FFF2A6`, `#FFDCC8`, `#F8D5E5`, `#CDEEDB`, `#DDD6F5`).
+  - Rich-text editor berbasis Tiptap dengan format **Bold**, _Italic_, <u>Underline</u>, dan **Highlight** multi-warna pastel (`#FFF2A6`, `#FFDCC8`, `#F8D5E5`, `#CDEEDB`, `#DDD6F5`).
   - Pilihan warna kartu catatan (`orange`, `sage`, `wine`), semat catatan (maksimal 3 catatan), pencarian catatan, serta dukungan mode tamu (`localStorage`) dan sinkronisasi ke Supabase setelah login.
   - **Analisis dengan AI (`/api/insights`):** Refleksi empatik berbasis Groq AI untuk pengguna yang sudah login, dilengkapi deteksi risiko awal (`lib/safety/risk.ts`) dan modal bantuan krisis 24 jam (`CrisisResourcesModal`).
 - **Klinik Terdekat (`/klinik` & `/klinik/[id]`):**
@@ -78,7 +78,7 @@ LelahKah adalah aplikasi web kesehatan mental untuk membantu pengguna menuliskan
    NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=your_supabase_publishable_key
    NEXT_PUBLIC_SUPABASE_ANON_KEY=your_supabase_anon_key
    GROQ_API_KEY=your_groq_api_key
-   GROQ_MODEL=openai/gpt-oss-20b
+   GROQ_MODEL=your_ai_model
    ```
 
 4. **Jalankan server pengembangan**
