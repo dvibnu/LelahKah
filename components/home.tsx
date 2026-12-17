@@ -6,6 +6,7 @@ import { MessageSquareQuote, MapPin, X } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import type { JSONContent } from '@tiptap/react';
 import Navbar from './navbar';
+import HomeLoggedIn from './home-logged-in';
 import { createClient } from '@/lib/supabase/client';
 import { assessRisk } from '@/lib/safety/risk';
 import { getActiveClinics } from '@/lib/queries/klinik';
@@ -125,6 +126,7 @@ export default function Home() {
   const cardRefs = useRef<(HTMLDivElement | null)[]>([]);
 
   const [greeting, setGreeting] = useState<string>('Selamat datang');
+  const [userId, setUserId] = useState<string | null>(null);
   const [userName, setUserName] = useState<string | null>(null);
   const [clinicList, setClinicList] =
     useState<ClinicCardDisplay[]>(FALLBACK_CLINICS);
@@ -167,11 +169,14 @@ export default function Home() {
             (user.user_metadata?.full_name as string) ||
             user.email?.split('@')[0] ||
             null;
+          setUserId(user.id);
           setUserName(displayName);
         } else {
+          setUserId(null);
           setUserName(null);
         }
       } catch {
+        setUserId(null);
         setUserName(null);
       }
 
@@ -225,8 +230,10 @@ export default function Home() {
           (session.user.user_metadata?.full_name as string) ||
           session.user.email?.split('@')[0] ||
           null;
+        setUserId(session.user.id);
         setUserName(displayName);
       } else {
+        setUserId(null);
         setUserName(null);
       }
     });
@@ -436,11 +443,21 @@ export default function Home() {
         </motion.div>
       </section>
 
-      {/* ================= SECTION: MASUK DAN TULISKAN CERITAMU ================= */}
-      <section
-        id="cerita"
-        className="w-full max-w-[1440px] mx-auto px-6 md:px-12 lg:px-16 py-24 grid grid-cols-1 lg:grid-cols-12 gap-12 items-start"
-      >
+      {userId ? (
+        <HomeLoggedIn
+          userId={userId}
+          onOpenCreateNote={() => {
+            setSaveError(null);
+            setIsModalOpen(true);
+          }}
+        />
+      ) : (
+        <>
+          {/* ================= SECTION: MASUK DAN TULISKAN CERITAMU ================= */}
+          <section
+            id="cerita"
+            className="w-full max-w-[1440px] mx-auto px-6 md:px-12 lg:px-16 py-24 grid grid-cols-1 lg:grid-cols-12 gap-12 items-start"
+          >
         <div className="lg:col-span-5 pt-2">
           <h2 className="font-serif text-4xl md:text-5xl leading-[1.15] text-[#2A1D18]">
             Masuk dan Tuliskan
@@ -609,6 +626,8 @@ export default function Home() {
           </button>
         </div>
       </section>
+        </>
+      )}
 
       {/* ================= MODAL BUAT CATATAN ================= */}
       <AnimatePresence>
