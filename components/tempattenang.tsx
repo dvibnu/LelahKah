@@ -51,32 +51,36 @@ function getDistanceKm(
   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
+function normalizeCityName(raw: string): string {
+  return raw
+    .replace(/^(kota|kabupaten|kab\.?)\s+/i, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 function extractCityOrRegency(place: QuietPlaceItem): string {
   const rawRecord = place as unknown as Record<string, unknown>;
   if (typeof rawRecord.city === 'string' && rawRecord.city.trim()) {
-    return rawRecord.city.trim();
+    return normalizeCityName(rawRecord.city);
   }
   if (typeof rawRecord.regency === 'string' && rawRecord.regency.trim()) {
-    return rawRecord.regency.trim();
+    return normalizeCityName(rawRecord.regency);
   }
 
   const address = place.address || '';
   const match = address.match(/\b(Kota|Kabupaten|Kab\.?)\s+[A-Za-z\s]+/i);
   if (match) {
-    return match[0]
-      .split(',')[0]
-      .replace(/^Kab\.?\s+/i, 'Kabupaten ')
-      .trim();
+    return normalizeCityName(match[0].split(',')[0]);
   }
 
   if (/semarang/i.test(address) || /semarang/i.test(place.district || '')) {
-    return 'Kota Semarang';
+    return 'Semarang';
   }
   if (/magelang/i.test(address) || /magelang/i.test(place.district || '')) {
-    return 'Kota Magelang';
+    return 'Magelang';
   }
 
-  return place.district || 'Lainnya';
+  return normalizeCityName(place.district || 'Lainnya');
 }
 
 function formatGeolocationError(err: GeolocationPositionError): string {
@@ -282,12 +286,17 @@ export default function TempatTenangContent() {
   };
 
   const cities = useMemo(() => {
-    const unique = new Set<string>();
+    const map = new Map<string, string>();
     places.forEach((p) => {
       const city = extractCityOrRegency(p);
-      if (city) unique.add(city);
+      if (city) {
+        const key = city.toLowerCase();
+        if (!map.has(key)) {
+          map.set(key, city);
+        }
+      }
     });
-    return Array.from(unique).sort();
+    return Array.from(map.values()).sort((a, b) => a.localeCompare(b));
   }, [places]);
 
   const categories = useMemo(() => {
@@ -352,7 +361,7 @@ export default function TempatTenangContent() {
               addr.town ||
               addr.state_district;
             if (region) {
-              label = region;
+              label = normalizeCityName(region);
             }
           }
         } catch {
@@ -546,7 +555,9 @@ export default function TempatTenangContent() {
     return places.filter((p) => {
       if (
         manualSelectedCities.length > 0 &&
-        !manualSelectedCities.includes(extractCityOrRegency(p))
+        !manualSelectedCities
+          .map((c) => c.toLowerCase())
+          .includes(extractCityOrRegency(p).toLowerCase())
       ) {
         return false;
       }

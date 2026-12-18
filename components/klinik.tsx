@@ -46,32 +46,36 @@ function getDistanceKm(
   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
+function normalizeCityName(raw: string): string {
+  return raw
+    .replace(/^(kota|kabupaten|kab\.?)\s+/i, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 function extractCityOrRegency(clinic: ClinicItem): string {
   const rawRecord = clinic as unknown as Record<string, unknown>;
   if (typeof rawRecord.city === 'string' && rawRecord.city.trim()) {
-    return rawRecord.city.trim();
+    return normalizeCityName(rawRecord.city);
   }
   if (typeof rawRecord.regency === 'string' && rawRecord.regency.trim()) {
-    return rawRecord.regency.trim();
+    return normalizeCityName(rawRecord.regency);
   }
 
   const address = clinic.address || '';
   const match = address.match(/\b(Kota|Kabupaten|Kab\.?)\s+[A-Za-z\s]+/i);
   if (match) {
-    return match[0]
-      .split(',')[0]
-      .replace(/^Kab\.?\s+/i, 'Kabupaten ')
-      .trim();
+    return normalizeCityName(match[0].split(',')[0]);
   }
 
   if (/semarang/i.test(address) || /semarang/i.test(clinic.district || '')) {
-    return 'Kota Semarang';
+    return 'Semarang';
   }
   if (/magelang/i.test(address) || /magelang/i.test(clinic.district || '')) {
-    return 'Kota Magelang';
+    return 'Magelang';
   }
 
-  return clinic.district || 'Lainnya';
+  return normalizeCityName(clinic.district || 'Lainnya');
 }
 
 export default function KlinikPageContent() {
@@ -228,12 +232,17 @@ export default function KlinikPageContent() {
   };
 
   const cities = useMemo(() => {
-    const unique = new Set<string>();
+    const map = new Map<string, string>();
     clinics.forEach((c) => {
       const city = extractCityOrRegency(c);
-      if (city) unique.add(city);
+      if (city) {
+        const key = city.toLowerCase();
+        if (!map.has(key)) {
+          map.set(key, city);
+        }
+      }
     });
-    return Array.from(unique).sort();
+    return Array.from(map.values()).sort((a, b) => a.localeCompare(b));
   }, [clinics]);
 
   const serviceOptions = useMemo(() => {
@@ -502,7 +511,9 @@ export default function KlinikPageContent() {
     return clinics.filter((c) => {
       if (
         manualSelectedCities.length > 0 &&
-        !manualSelectedCities.includes(extractCityOrRegency(c))
+        !manualSelectedCities
+          .map((c) => c.toLowerCase())
+          .includes(extractCityOrRegency(c).toLowerCase())
       ) {
         return false;
       }
